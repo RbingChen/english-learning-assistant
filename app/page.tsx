@@ -52,21 +52,43 @@ const tasks = [
 ];
 
 let selectedVoiceName = "";
-const studyVoiceOrder = ["daniel", "samantha", "karen", "catherine", "martha", "moira", "tessa", "rishi", "arthur"];
+const naturalVoiceOrder = [
+  ["flo", "en-gb"], ["reed", "en-gb"], ["sandy", "en-gb"], ["shelley", "en-gb"],
+  ["flo", "en-us"], ["reed", "en-us"], ["sandy", "en-us"], ["shelley", "en-us"],
+  ["eddy", "en-gb"], ["rocko", "en-gb"], ["eddy", "en-us"], ["rocko", "en-us"],
+] as const;
+const classicVoiceOrder = ["daniel", "samantha", "karen", "catherine", "martha", "moira", "tessa", "rishi", "arthur"];
+
+function isNaturalVoice(voice: SpeechSynthesisVoice) {
+  const name = voice.name.toLowerCase();
+  return naturalVoiceOrder.some(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
+}
 
 function voiceRank(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
-  const rank = studyVoiceOrder.findIndex((preferred) => name.includes(preferred));
-  return rank < 0 ? 99 : rank;
+  const naturalRank = naturalVoiceOrder.findIndex(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
+  if (naturalRank >= 0) return naturalRank;
+  const classicRank = classicVoiceOrder.findIndex((preferred) => name.includes(preferred));
+  return classicRank < 0 ? 99 : naturalVoiceOrder.length + classicRank;
+}
+
+function accentLabel(lang: string) {
+  const normalized = lang.toLowerCase();
+  if (normalized === "en-gb") return "英式";
+  if (normalized === "en-us") return "美式";
+  if (normalized === "en-au") return "澳式";
+  if (normalized === "en-ie") return "爱尔兰";
+  if (normalized === "en-za") return "南非";
+  if (normalized === "en-in") return "印度";
+  return lang;
 }
 
 function voiceLabel(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
-  if (name.includes("daniel")) return `推荐 · Daniel（英式）`;
-  if (name.includes("samantha")) return `自然 · Samantha（美式）`;
-  if (name.includes("karen")) return `口音训练 · Karen（澳式）`;
-  if (name.includes("moira")) return `口音训练 · Moira（爱尔兰）`;
-  if (name.includes("tessa")) return `口音训练 · Tessa（南非）`;
+  const shortName = voice.name.split(" (")[0].split("（")[0];
+  if (isNaturalVoice(voice)) return `高质量 · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (name.includes("daniel") || name.includes("samantha")) return `经典 · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (["karen", "moira", "tessa", "rishi"].some((item) => name.includes(item))) return `口音训练 · ${shortName}（${accentLabel(voice.lang)}）`;
   return `${voice.name} · ${voice.lang}`;
 }
 
@@ -75,7 +97,7 @@ function pickBestVoice(voices: SpeechSynthesisVoice[]) {
   return [...english].sort((a, b) => voiceRank(a) - voiceRank(b))[0] ?? voices[0];
 }
 
-function speak(text: string, rate = 0.82) {
+function speak(text: string, rate = 0.92) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
@@ -122,7 +144,7 @@ export default function Home() {
       setVoices(english);
       setVoiceName((current) => {
         if (current && english.some((voice) => voice.name === current)) return current;
-        const saved = localStorage.getItem("everyday-english-voice");
+        const saved = localStorage.getItem("everyday-english-natural-voice");
         const savedVoice = saved && recommended.some((voice) => voice.name === saved) ? english.find((voice) => voice.name === saved) : undefined;
         const best = savedVoice ?? pickBestVoice(english);
         selectedVoiceName = best?.name ?? "";
@@ -136,7 +158,7 @@ export default function Home() {
 
   useEffect(() => {
     selectedVoiceName = voiceName;
-    if (voiceName) localStorage.setItem("everyday-english-voice", voiceName);
+    if (voiceName) localStorage.setItem("everyday-english-natural-voice", voiceName);
   }, [voiceName]);
 
   const completedCount = state.completed.length;
@@ -266,7 +288,7 @@ export default function Home() {
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
           <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
         </nav>
-        <div className="voice-panel"><label htmlFor="voice-select">发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("This is a voice preview."), 50); }}>{voices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</select><small>已隐藏特效声音；默认推荐Daniel英式</small></div>
+        <div className="voice-panel"><label htmlFor="voice-select">本机发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("I enjoy learning English because it helps me understand different people and cultures."), 50); }}><optgroup label="本机高质量音源">{voices.filter(isNaturalVoice).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup><optgroup label="经典与口音训练">{voices.filter((voice) => !isNaturalVoice(voice)).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup></select><small>优先使用Mac已安装的高质量音源；切换后自动试听</small></div>
         <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
       </aside>
 
@@ -301,16 +323,16 @@ export default function Home() {
                 <nav className="material-tabs" aria-label="Topic素材分类"><button className={topicTab === "learn" ? "active" : ""} onClick={() => setTopicTab("learn")}><span>01</span>学习素材</button><button className={topicTab === "answers" ? "active" : ""} onClick={() => setTopicTab("answers")}><span>02</span>参考解答</button><button className={topicTab === "practice" ? "active" : ""} onClick={() => setTopicTab("practice")}><span>03</span>练习题</button></nav>
                 {topicPack && topicTab === "learn" && <>
                   <div className="topic-detail-intro material-overview"><div><b>23+</b><span>词汇与表达</span></div><p>每个Topic现在包含双语词典、英文释义、扩展词汇、高频搭配、12条例句和一段完整场景对话。先理解，再听读，最后拿去表达。</p></div>
-                  <section className="material-section"><div className="material-title"><div><span>CORE DICTIONARY · BRITISH IPA</span><h2>核心单词双语详解</h2></div><small>{detailedVocabulary.length}个词 · 中英释义 · 可听例句</small></div><div className="word-dictionary">{detailedVocabulary.map((item, index) => <article key={item.word}><div className="dictionary-head"><div><h3>{item.word}</h3><p>{item.ipa} <span>{item.pos}</span></p></div><button onClick={() => speak(item.word)} aria-label={`播放 ${item.word}`}>▶</button></div><div className="dictionary-meaning"><span>中文</span><strong>{item.cn}</strong><p>{item.note}</p></div><div className="dictionary-definition"><span>ENGLISH DEFINITION</span><p>{definitions[index]}</p><button onClick={() => speak(definitions[index], .76)} aria-label={`播放 ${item.word} 英文释义`}>▶</button></div><blockquote>{item.example}</blockquote><button className="example-audio" onClick={() => speak(item.example, .76)}>▶ 播放例句</button></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>CORE DICTIONARY · BRITISH IPA</span><h2>核心单词双语详解</h2></div><small>{detailedVocabulary.length}个词 · 中英释义 · 可听例句</small></div><div className="word-dictionary">{detailedVocabulary.map((item, index) => <article key={item.word}><div className="dictionary-head"><div><h3>{item.word}</h3><p>{item.ipa} <span>{item.pos}</span></p></div><button onClick={() => speak(item.word)} aria-label={`播放 ${item.word}`}>▶</button></div><div className="dictionary-meaning"><span>中文</span><strong>{item.cn}</strong><p>{item.note}</p></div><div className="dictionary-definition"><span>ENGLISH DEFINITION</span><p>{definitions[index]}</p><button onClick={() => speak(definitions[index], .88)} aria-label={`播放 ${item.word} 英文释义`}>▶</button></div><blockquote>{item.example}</blockquote><button className="example-audio" onClick={() => speak(item.example, .88)}>▶ 播放例句</button></article>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>EXTENDED VOCABULARY</span><h2>相关词汇扩展</h2></div><small>{extraWords.length}个补充词 · 点击听发音</small></div><div className="extended-vocabulary">{extraWords.map(([word, cn], index) => <button key={word} onClick={() => speak(word)}><span>{String(index + 1).padStart(2,"0")}</span><div><b>{word}</b><em>{cn}</em></div><i>▶</i></button>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>COLLOCATIONS & TOPIC LANGUAGE</span><h2>高频搭配与Topic关键词</h2></div><small>9组表达 · 点击播放</small></div><div className="vocab-bank">{selectedTopic.keywords.map((term) => <button key={term} onClick={() => speak(term)}><span>Topic keyword</span><b>{term}</b><em>当前Topic核心表达</em><i>▶</i></button>)}{topicPack.vocabulary.map(([term, cn]) => <button key={term} onClick={() => speak(term)}><span>Reusable phrase</span><b>{term}</b><em>{cn}</em><i>▶</i></button>)}</div></section>
-                  {dialogue && <section className="material-section"><div className="material-title"><div><span>REAL-LIFE DIALOGUE</span><h2>双语场景对话</h2></div><small>6轮对话 · 逐句听读</small></div><article className="dialogue-card"><header><div><span>SCENE</span><h3>{dialogue.title}</h3><p>{dialogue.setting}</p></div><button onClick={() => speak(dialogue.lines.map((line) => line.en).join(" "), .78)}>▶ 播放完整对话</button></header><div>{dialogue.lines.map((line, index) => <div className="dialogue-line" key={`${line.speaker}-${index}`}><span className="dialogue-avatar">{line.speaker.slice(0,1)}</span><div><b>{line.speaker}</b><p>{line.en}</p><small>{line.cn}</small></div><button onClick={() => speak(line.en, .78)} aria-label={`播放第${index + 1}句`}>▶</button></div>)}</div></article></section>}
+                  {dialogue && <section className="material-section"><div className="material-title"><div><span>REAL-LIFE DIALOGUE</span><h2>双语场景对话</h2></div><small>6轮对话 · 逐句听读</small></div><article className="dialogue-card"><header><div><span>SCENE</span><h3>{dialogue.title}</h3><p>{dialogue.setting}</p></div><button onClick={() => speak(dialogue.lines.map((line) => line.en).join(" "), .9)}>▶ 播放完整对话</button></header><div>{dialogue.lines.map((line, index) => <div className="dialogue-line" key={`${line.speaker}-${index}`}><span className="dialogue-avatar">{line.speaker.slice(0,1)}</span><div><b>{line.speaker}</b><p>{line.en}</p><small>{line.cn}</small></div><button onClick={() => speak(line.en, .9)} aria-label={`播放第${index + 1}句`}>▶</button></div>)}</div></article></section>}
                   <section className="material-section"><div className="material-title"><div><span>IDEA BANK</span><h2>双语观点素材</h2></div><small>可以用于口语Part 3和写作</small></div><div className="idea-bank">{topicPack.ideas.map((idea, index) => <article key={idea.title}><span>{String(index + 1).padStart(2,"0")}</span><div><h3>{idea.title}</h3><p>{idea.cn}</p><blockquote>{idea.en}</blockquote><button onClick={() => speak(idea.en)}>▶ 听英文观点</button></div></article>)}</div></section>
-                  <section className="material-section"><div className="material-title"><div><span>EXAMPLE SENTENCE LIBRARY</span><h2>英文例句库</h2></div><small>{exampleSentences.length}条例句 · 双语理解 · 逐句播放</small></div><div className="example-library">{exampleSentences.map((sentence, index) => <article key={`${sentence.label}-${index}`}><div><span>{sentence.label}</span><button onClick={() => speak(sentence.en, .76)} aria-label={`播放例句${index + 1}`}>▶</button></div><p>{sentence.en}</p><small>{sentence.cn}</small></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>EXAMPLE SENTENCE LIBRARY</span><h2>英文例句库</h2></div><small>{exampleSentences.length}条例句 · 双语理解 · 逐句播放</small></div><div className="example-library">{exampleSentences.map((sentence, index) => <article key={`${sentence.label}-${index}`}><div><span>{sentence.label}</span><button onClick={() => speak(sentence.en, .88)} aria-label={`播放例句${index + 1}`}>▶</button></div><p>{sentence.en}</p><small>{sentence.cn}</small></article>)}</div></section>
                 </>}
                 {topicPack && topicTab === "answers" && <>
                   <div className="topic-detail-intro"><div><b>2</b><span>完整参考</span></div><p>参考答案用于学习结构、词组和论证方式。不要整段背诵，挑选适合自己的表达重新组织。</p></div>
-                  <section className="answer-layout"><article className="model-answer speaking-answer"><div className="answer-head"><span>SPEAKING MODEL</span><button onClick={() => speak(topicPack.speaking, .76)}>▶ 播放完整答案</button></div><h2>口语参考答案</h2><p>{topicPack.speaking}</p><div className="answer-notes"><span><b>结构</b>观点 → 具体经历 → 反思</span><span><b>建议</b>替换人物、时间和细节，变成自己的答案</span></div></article><article className="model-answer writing-answer"><div className="answer-head"><span>WRITING MODEL</span><button onClick={() => speak(topicPack.paragraph, .76)}>▶ 播放范文段落</button></div><h2>写作论证素材</h2><ol>{topicPack.outline.map((point) => <li key={point}>{point}</li>)}</ol><blockquote>{topicPack.paragraph}</blockquote><div className="answer-notes"><span><b>结构</b>主题句 → 解释 → 条件或对比 → 结论</span><span><b>用法</b>作为主体段范例，不是完整作文</span></div></article></section>
+                  <section className="answer-layout"><article className="model-answer speaking-answer"><div className="answer-head"><span>SPEAKING MODEL</span><button onClick={() => speak(topicPack.speaking, .88)}>▶ 播放完整答案</button></div><h2>口语参考答案</h2><p>{topicPack.speaking}</p><div className="answer-notes"><span><b>结构</b>观点 → 具体经历 → 反思</span><span><b>建议</b>替换人物、时间和细节，变成自己的答案</span></div></article><article className="model-answer writing-answer"><div className="answer-head"><span>WRITING MODEL</span><button onClick={() => speak(topicPack.paragraph, .88)}>▶ 播放范文段落</button></div><h2>写作论证素材</h2><ol>{topicPack.outline.map((point) => <li key={point}>{point}</li>)}</ol><blockquote>{topicPack.paragraph}</blockquote><div className="answer-notes"><span><b>结构</b>主题句 → 解释 → 条件或对比 → 结论</span><span><b>用法</b>作为主体段范例，不是完整作文</span></div></article></section>
                   <section className="language-patterns"><div className="material-title"><div><span>ANSWER TOOLKIT</span><h2>解答结构模板</h2></div></div><div><article><span>给出观点</span><p>From my perspective, the main issue is not whether ..., but how ...</p></article><article><span>解释原因</span><p>This is largely because ..., which means that ...</p></article><article><span>承认另一面</span><p>Admittedly, ...; nevertheless, this does not mean that ...</p></article><article><span>提出方案</span><p>A more practical approach would be to ..., while also ...</p></article></div></section>
                 </>}
                 {topicTab === "practice" && <>
@@ -346,7 +368,7 @@ export default function Home() {
             <div className={`word-card ${revealed ? "revealed" : ""}`}>
               <div className="word-top"><button className="sound-button" onClick={() => speak(currentWord.word)} aria-label="播放单词发音">▶</button><span>{state.knownWords.includes(currentWord.word) ? "✓ 已记住" : "今日词汇"}</span></div>
               <h2>{currentWord.word}</h2><p className="ipa">{currentWord.ipa}</p>
-              <div className="example"><button onClick={() => speak(currentWord.example, .78)} aria-label="播放例句">▶</button><div><p>{currentWord.example}</p>{revealed && <span>{currentWord.cn}</span>}</div></div>
+              <div className="example"><button onClick={() => speak(currentWord.example, .9)} aria-label="播放例句">▶</button><div><p>{currentWord.example}</p>{revealed && <span>{currentWord.cn}</span>}</div></div>
               {!revealed ? <button className="reveal-button" onClick={() => setRevealed(true)}>显示中文与用法</button> : <div className="meaning"><b>{currentWord.meaning}</b><p>{currentWord.note}</p></div>}
             </div>
             <div className="rating"><p>你能不看中文理解这个词吗？</p><div><button className="again" onClick={() => rateWord(false)}>还需复习</button><button className="known" onClick={() => rateWord(true)}>记住了 ✓</button></div></div>
@@ -369,7 +391,7 @@ export default function Home() {
               <article className="shadow-card">
                 <span className="card-label">第二步 · 跟读模仿</span><h2>{listening.line}</h2><p>{listening.cn}</p>
                 <div className="rhythm"><span>语音节奏</span><div>{listening.line.split(" ").map((word, index) => <i key={`${word}-${index}`} style={{ height: `${12 + ((index * 7) % 22)}px` }} />)}</div></div>
-                <button className="play-slow" onClick={() => speak(listening.line, .66)}>▶ 慢速播放</button>
+                <button className="play-slow" onClick={() => speak(listening.line, .76)}>▶ 慢速播放</button>
                 <div className="repeats"><span>跟读完成后，点亮一次</span><div>{[1,2,3].map((count) => <button key={count} className={state.shadowCount >= count ? "done" : ""} onClick={addShadow}>{state.shadowCount >= count ? "✓" : count}</button>)}</div></div>
                 {state.shadowCount >= 3 && <p className="complete-note">完成三遍跟读。试着脱离文字再说一次。</p>}
               </article>

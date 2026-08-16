@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { allTopics, topicGroups } from "./topics";
 import { materialPacks } from "./materials";
+import { topicVocabulary } from "./vocabulary";
 
 type View = "today" | "library" | "vocabulary" | "listening" | "output" | "mistakes";
 type LibraryTopic = (typeof allTopics)[number];
@@ -49,14 +50,27 @@ const tasks = [
   { id: "review", no: "05", label: "REVIEW · 3 MIN", title: "复习今天的错误", desc: "看懂错误，再用正确形式说一遍。", view: "mistakes" as View },
 ];
 
+let selectedVoiceName = "";
+
+function pickBestVoice(voices: SpeechSynthesisVoice[]) {
+  const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+  const preferred = ["premium", "enhanced", "samantha", "ava", "daniel", "serena", "karen", "moira", "tessa"];
+  return english.sort((a, b) => {
+    const aRank = preferred.findIndex((name) => a.name.toLowerCase().includes(name));
+    const bRank = preferred.findIndex((name) => b.name.toLowerCase().includes(name));
+    return (aRank < 0 ? 99 : aRank) - (bRank < 0 ? 99 : bRank);
+  })[0] ?? voices[0];
+}
+
 function speak(text: string, rate = 0.82) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
+  utterance.lang = "en-GB";
   utterance.rate = rate;
   const voices = window.speechSynthesis.getVoices();
-  utterance.voice = voices.find((voice) => voice.lang.startsWith("en-US")) ?? voices.find((voice) => voice.lang.startsWith("en")) ?? null;
+  utterance.voice = voices.find((voice) => voice.name === selectedVoiceName) ?? pickBestVoice(voices) ?? null;
+  if (utterance.voice) utterance.lang = utterance.voice.lang;
   window.speechSynthesis.speak(utterance);
 }
 
@@ -72,6 +86,8 @@ export default function Home() {
   const [activeGroup, setActiveGroup] = useState("all");
   const [selectedTopic, setSelectedTopic] = useState<LibraryTopic | null>(null);
   const [topicTab, setTopicTab] = useState<"learn" | "answers" | "practice">("learn");
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceName, setVoiceName] = useState("");
 
   useEffect(() => {
     try {
@@ -84,6 +100,29 @@ export default function Home() {
     try { localStorage.setItem("everyday-english-progress", JSON.stringify(state)); } catch { /* ignore */ }
   }, [state]);
 
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const loadVoices = () => {
+      const english = window.speechSynthesis.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+      setVoices(english);
+      setVoiceName((current) => {
+        if (current && english.some((voice) => voice.name === current)) return current;
+        const saved = localStorage.getItem("everyday-english-voice");
+        const best = (saved && english.find((voice) => voice.name === saved)) ?? pickBestVoice(english);
+        selectedVoiceName = best?.name ?? "";
+        return best?.name ?? "";
+      });
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
+  }, []);
+
+  useEffect(() => {
+    selectedVoiceName = voiceName;
+    if (voiceName) localStorage.setItem("everyday-english-voice", voiceName);
+  }, [voiceName]);
+
   const completedCount = state.completed.length;
   const completion = completedCount / tasks.length * 100;
   const currentWord = vocabulary[wordIndex];
@@ -92,6 +131,7 @@ export default function Home() {
   const accuracy = state.listeningTotal ? Math.round(state.listeningCorrect / state.listeningTotal * 100) : 0;
   const sentenceCount = useMemo(() => draft.split(/[.!?。！？]+/).filter((part) => part.trim().length > 1).length, [draft]);
   const topicPack = selectedTopic ? materialPacks[selectedTopic.groupId] : null;
+  const detailedVocabulary = selectedTopic ? topicVocabulary[selectedTopic.groupId] ?? [] : [];
   const filteredTopics = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
     return allTopics.filter((topic) => {
@@ -200,6 +240,7 @@ export default function Home() {
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
           <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
         </nav>
+        <div className="voice-panel"><label htmlFor="voice-select">发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("This is a voice preview."), 50); }}>{voices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>)}</select><small>调用这台Mac可用的系统英语声音</small></div>
         <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
       </aside>
 
@@ -233,8 +274,9 @@ export default function Home() {
                 </section>
                 <nav className="material-tabs" aria-label="Topic素材分类"><button className={topicTab === "learn" ? "active" : ""} onClick={() => setTopicTab("learn")}><span>01</span>学习素材</button><button className={topicTab === "answers" ? "active" : ""} onClick={() => setTopicTab("answers")}><span>02</span>参考解答</button><button className={topicTab === "practice" ? "active" : ""} onClick={() => setTopicTab("practice")}><span>03</span>练习题</button></nav>
                 {topicPack && topicTab === "learn" && <>
-                  <div className="topic-detail-intro"><div><b>12</b><span>可复用表达</span></div><p>先学习表达和观点，再进入参考解答。素材来自“{selectedTopic.groupTitle}”主题馆，并结合当前Topic的关键词。</p></div>
-                  <section className="material-section"><div className="material-title"><div><span>VOCABULARY & COLLOCATIONS</span><h2>核心词汇与搭配</h2></div><small>点击播放英语</small></div><div className="vocab-bank">{selectedTopic.keywords.map((term) => <button key={term} onClick={() => speak(term)}><span>Topic keyword</span><b>{term}</b><em>当前Topic核心表达</em><i>▶</i></button>)}{topicPack.vocabulary.map(([term, cn]) => <button key={term} onClick={() => speak(term)}><span>Reusable phrase</span><b>{term}</b><em>{cn}</em><i>▶</i></button>)}</div></section>
+                  <div className="topic-detail-intro"><div><b>15</b><span>核心词汇</span></div><p>每个Topic包含单词、音标、词性、中文解释、用法和例句，再补充Topic关键词与高频搭配。</p></div>
+                  <section className="material-section"><div className="material-title"><div><span>CORE WORDS · BRITISH IPA</span><h2>核心单词详解</h2></div><small>{detailedVocabulary.length}个词 · 点击播放</small></div><div className="word-dictionary">{detailedVocabulary.map((item) => <article key={item.word}><div className="dictionary-head"><div><h3>{item.word}</h3><p>{item.ipa} <span>{item.pos}</span></p></div><button onClick={() => speak(item.word)} aria-label={`播放 ${item.word}`}>▶</button></div><strong>{item.cn}</strong><p className="dictionary-note">{item.note}</p><blockquote>{item.example}</blockquote><button className="example-audio" onClick={() => speak(item.example, .76)}>▶ 播放例句</button></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>COLLOCATIONS & TOPIC LANGUAGE</span><h2>高频搭配与Topic关键词</h2></div><small>9组表达 · 点击播放</small></div><div className="vocab-bank">{selectedTopic.keywords.map((term) => <button key={term} onClick={() => speak(term)}><span>Topic keyword</span><b>{term}</b><em>当前Topic核心表达</em><i>▶</i></button>)}{topicPack.vocabulary.map(([term, cn]) => <button key={term} onClick={() => speak(term)}><span>Reusable phrase</span><b>{term}</b><em>{cn}</em><i>▶</i></button>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>IDEA BANK</span><h2>双语观点素材</h2></div><small>可以用于口语Part 3和写作</small></div><div className="idea-bank">{topicPack.ideas.map((idea, index) => <article key={idea.title}><span>{String(index + 1).padStart(2,"0")}</span><div><h3>{idea.title}</h3><p>{idea.cn}</p><blockquote>{idea.en}</blockquote><button onClick={() => speak(idea.en)}>▶ 听英文观点</button></div></article>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>REUSABLE SENTENCES</span><h2>当前Topic可直接复用的句子</h2></div></div><div className="sentence-bank"><article><b>引入话题</b><p>{selectedTopic.keywords[0]} has become an increasingly important part of modern life.</p><button onClick={() => speak(`${selectedTopic.keywords[0]} has become an increasingly important part of modern life.`)}>▶</button></article><article><b>补充对比</b><p>While {selectedTopic.keywords[1]} offers clear benefits, it may also create new challenges.</p><button onClick={() => speak(`While ${selectedTopic.keywords[1]} offers clear benefits, it may also create new challenges.`)}>▶</button></article><article><b>提出方案</b><p>A balanced approach should take {selectedTopic.keywords[2]} into account.</p><button onClick={() => speak(`A balanced approach should take ${selectedTopic.keywords[2]} into account.`)}>▶</button></article></div></section>
                 </>}

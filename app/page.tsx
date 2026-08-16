@@ -51,15 +51,27 @@ const tasks = [
 ];
 
 let selectedVoiceName = "";
+const studyVoiceOrder = ["daniel", "samantha", "karen", "catherine", "martha", "moira", "tessa", "rishi", "arthur"];
+
+function voiceRank(voice: SpeechSynthesisVoice) {
+  const name = voice.name.toLowerCase();
+  const rank = studyVoiceOrder.findIndex((preferred) => name.includes(preferred));
+  return rank < 0 ? 99 : rank;
+}
+
+function voiceLabel(voice: SpeechSynthesisVoice) {
+  const name = voice.name.toLowerCase();
+  if (name.includes("daniel")) return `推荐 · Daniel（英式）`;
+  if (name.includes("samantha")) return `自然 · Samantha（美式）`;
+  if (name.includes("karen")) return `口音训练 · Karen（澳式）`;
+  if (name.includes("moira")) return `口音训练 · Moira（爱尔兰）`;
+  if (name.includes("tessa")) return `口音训练 · Tessa（南非）`;
+  return `${voice.name} · ${voice.lang}`;
+}
 
 function pickBestVoice(voices: SpeechSynthesisVoice[]) {
   const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-  const preferred = ["premium", "enhanced", "samantha", "ava", "daniel", "serena", "karen", "moira", "tessa"];
-  return english.sort((a, b) => {
-    const aRank = preferred.findIndex((name) => a.name.toLowerCase().includes(name));
-    const bRank = preferred.findIndex((name) => b.name.toLowerCase().includes(name));
-    return (aRank < 0 ? 99 : aRank) - (bRank < 0 ? 99 : bRank);
-  })[0] ?? voices[0];
+  return [...english].sort((a, b) => voiceRank(a) - voiceRank(b))[0] ?? voices[0];
 }
 
 function speak(text: string, rate = 0.82) {
@@ -103,12 +115,15 @@ export default function Home() {
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
     const loadVoices = () => {
-      const english = window.speechSynthesis.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+      const allEnglish = window.speechSynthesis.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+      const recommended = allEnglish.filter((voice) => voiceRank(voice) < 99);
+      const english = (recommended.length ? recommended : allEnglish).sort((a, b) => voiceRank(a) - voiceRank(b));
       setVoices(english);
       setVoiceName((current) => {
         if (current && english.some((voice) => voice.name === current)) return current;
         const saved = localStorage.getItem("everyday-english-voice");
-        const best = (saved && english.find((voice) => voice.name === saved)) ?? pickBestVoice(english);
+        const savedVoice = saved && recommended.some((voice) => voice.name === saved) ? english.find((voice) => voice.name === saved) : undefined;
+        const best = savedVoice ?? pickBestVoice(english);
         selectedVoiceName = best?.name ?? "";
         return best?.name ?? "";
       });
@@ -240,7 +255,7 @@ export default function Home() {
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
           <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
         </nav>
-        <div className="voice-panel"><label htmlFor="voice-select">发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("This is a voice preview."), 50); }}>{voices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>)}</select><small>调用这台Mac可用的系统英语声音</small></div>
+        <div className="voice-panel"><label htmlFor="voice-select">发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("This is a voice preview."), 50); }}>{voices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</select><small>已隐藏特效声音；默认推荐Daniel英式</small></div>
         <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
       </aside>
 

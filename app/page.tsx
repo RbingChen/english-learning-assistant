@@ -52,24 +52,24 @@ const tasks = [
 ];
 
 let selectedVoiceName = "";
-const naturalVoiceOrder = [
+const eloquenceVoiceOrder = [
   ["flo", "en-gb"], ["reed", "en-gb"], ["sandy", "en-gb"], ["shelley", "en-gb"],
   ["flo", "en-us"], ["reed", "en-us"], ["sandy", "en-us"], ["shelley", "en-us"],
   ["eddy", "en-gb"], ["rocko", "en-gb"], ["eddy", "en-us"], ["rocko", "en-us"],
 ] as const;
-const classicVoiceOrder = ["daniel", "samantha", "karen", "catherine", "martha", "moira", "tessa", "rishi", "arthur"];
+const compactVoiceOrder = ["martha", "arthur", "catherine", "gordon", "nicky", "aaron", "daniel", "samantha", "karen", "moira", "tessa", "rishi"];
 
-function isNaturalVoice(voice: SpeechSynthesisVoice) {
+function isEloquenceVoice(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
-  return naturalVoiceOrder.some(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
+  return eloquenceVoiceOrder.some(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
 }
 
 function voiceRank(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
-  const naturalRank = naturalVoiceOrder.findIndex(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
-  if (naturalRank >= 0) return naturalRank;
-  const classicRank = classicVoiceOrder.findIndex((preferred) => name.includes(preferred));
-  return classicRank < 0 ? 99 : naturalVoiceOrder.length + classicRank;
+  const compactRank = compactVoiceOrder.findIndex((preferred) => name.includes(preferred));
+  if (compactRank >= 0) return compactRank;
+  const eloquenceRank = eloquenceVoiceOrder.findIndex(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
+  return eloquenceRank < 0 ? 99 : compactVoiceOrder.length + eloquenceRank;
 }
 
 function accentLabel(lang: string) {
@@ -86,8 +86,9 @@ function accentLabel(lang: string) {
 function voiceLabel(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
   const shortName = voice.name.split(" (")[0].split("（")[0];
-  if (isNaturalVoice(voice)) return `高质量 · ${shortName}（${accentLabel(voice.lang)}）`;
-  if (name.includes("daniel") || name.includes("samantha")) return `经典 · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (isEloquenceVoice(voice)) return `角色音色 · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (["martha", "arthur", "catherine", "gordon", "nicky", "aaron"].some((item) => name.includes(item))) return `Siri Compact · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (name.includes("daniel") || name.includes("samantha")) return `经典 Compact · ${shortName}（${accentLabel(voice.lang)}）`;
   if (["karen", "moira", "tessa", "rishi"].some((item) => name.includes(item))) return `口音训练 · ${shortName}（${accentLabel(voice.lang)}）`;
   return `${voice.name} · ${voice.lang}`;
 }
@@ -144,7 +145,7 @@ export default function Home() {
       setVoices(english);
       setVoiceName((current) => {
         if (current && english.some((voice) => voice.name === current)) return current;
-        const saved = localStorage.getItem("everyday-english-natural-voice");
+        const saved = localStorage.getItem("everyday-english-voice-v3");
         const savedVoice = saved && recommended.some((voice) => voice.name === saved) ? english.find((voice) => voice.name === saved) : undefined;
         const best = savedVoice ?? pickBestVoice(english);
         selectedVoiceName = best?.name ?? "";
@@ -158,7 +159,7 @@ export default function Home() {
 
   useEffect(() => {
     selectedVoiceName = voiceName;
-    if (voiceName) localStorage.setItem("everyday-english-natural-voice", voiceName);
+    if (voiceName) localStorage.setItem("everyday-english-voice-v3", voiceName);
   }, [voiceName]);
 
   const completedCount = state.completed.length;
@@ -288,7 +289,7 @@ export default function Home() {
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
           <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
         </nav>
-        <div className="voice-panel"><label htmlFor="voice-select">本机发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("I enjoy learning English because it helps me understand different people and cultures."), 50); }}><optgroup label="本机高质量音源">{voices.filter(isNaturalVoice).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup><optgroup label="经典与口音训练">{voices.filter((voice) => !isNaturalVoice(voice)).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup></select><small>优先使用Mac已安装的高质量音源；切换后自动试听</small></div>
+        <div className="voice-panel"><label htmlFor="voice-select">本机发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("I enjoy learning English because it helps me understand different people and cultures."), 50); }}><optgroup label="Siri与经典 Compact">{voices.filter((voice) => !isEloquenceVoice(voice)).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup><optgroup label="Eloquence角色音色">{voices.filter(isEloquenceVoice).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup></select><small>当前网页接口未检测到Enhanced或Premium英文音源</small></div>
         <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
       </aside>
 

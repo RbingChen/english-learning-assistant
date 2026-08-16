@@ -1,0 +1,255 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+type View = "today" | "vocabulary" | "listening" | "output" | "mistakes";
+type Mistake = { id: string; prompt: string; answer: string; yours: string; reviewed: boolean };
+type JournalEntry = { id: string; text: string; date: string };
+type StoredState = {
+  completed: string[];
+  knownWords: string[];
+  shadowCount: number;
+  listeningIndex: number;
+  listeningCorrect: number;
+  listeningTotal: number;
+  mistakes: Mistake[];
+  journal: JournalEntry[];
+};
+
+const initialState: StoredState = {
+  completed: [], knownWords: [], shadowCount: 0, listeningIndex: 0,
+  listeningCorrect: 0, listeningTotal: 0, mistakes: [], journal: [],
+};
+
+const vocabulary = [
+  { word: "improve", ipa: "/ɪmˈpruːv/", meaning: "改善；提高", example: "I want to improve my English a little every day.", cn: "我想每天进步一点点。", note: "常用搭配：improve your English / improve gradually" },
+  { word: "notice", ipa: "/ˈnəʊtɪs/", meaning: "注意到", example: "I noticed that she spoke more slowly today.", cn: "我注意到她今天说得更慢。", note: "notice + 名词，或 notice that + 完整句子" },
+  { word: "confident", ipa: "/ˈkɒnfɪdənt/", meaning: "自信的", example: "Practice helps me feel more confident.", cn: "练习让我感觉更加自信。", note: "feel confident about something 对某事有信心" },
+  { word: "instead", ipa: "/ɪnˈsted/", meaning: "反而；代替", example: "I watched an English video instead of scrolling.", cn: "我看了一个英语视频，而没有刷手机。", note: "instead of + 名词或动词 -ing" },
+  { word: "maintain", ipa: "/meɪnˈteɪn/", meaning: "维持；保持", example: "It is easier to maintain a simple routine.", cn: "维持一个简单的习惯更容易。", note: "maintain a routine / balance / relationship" },
+];
+
+const listeningItems = [
+  { id: "l1", line: "Could I get a small coffee, please?", cn: "请给我一杯小杯咖啡，好吗？", question: "说话的人想要什么？", options: ["一杯小咖啡", "一杯茶", "一份早餐"], answer: "一杯小咖啡" },
+  { id: "l2", line: "The meeting has been moved to half past three.", cn: "会议改到三点半了。", question: "会议现在几点开始？", options: ["两点半", "三点", "三点半"], answer: "三点半" },
+  { id: "l3", line: "I usually walk home unless it is raining.", cn: "除非下雨，否则我通常走路回家。", question: "什么情况下说话的人不走路回家？", options: ["下雨时", "很晚时", "周末时"], answer: "下雨时" },
+];
+
+const tasks = [
+  { id: "vocabulary", no: "01", label: "VOCABULARY · 6 MIN", title: "在语境中学 5 个词", desc: "记住例句，而不只是中文意思。", view: "vocabulary" as View },
+  { id: "listening", no: "02", label: "LISTENING · 8 MIN", title: "听一段真实对话", desc: "先听大意，再捕捉关键词。", view: "listening" as View },
+  { id: "shadowing", no: "03", label: "SHADOWING · 6 MIN", title: "跟读并模仿三遍", desc: "注意重音、连读和节奏。", view: "listening" as View },
+  { id: "output", no: "04", label: "OUTPUT · 7 MIN", title: "用英语表达今天", desc: "写下五个简单句子。", view: "output" as View },
+  { id: "review", no: "05", label: "REVIEW · 3 MIN", title: "复习今天的错误", desc: "看懂错误，再用正确形式说一遍。", view: "mistakes" as View },
+];
+
+function speak(text: string, rate = 0.82) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "en-US";
+  utterance.rate = rate;
+  const voices = window.speechSynthesis.getVoices();
+  utterance.voice = voices.find((voice) => voice.lang.startsWith("en-US")) ?? voices.find((voice) => voice.lang.startsWith("en")) ?? null;
+  window.speechSynthesis.speak(utterance);
+}
+
+export default function Home() {
+  const [view, setView] = useState<View>("today");
+  const [state, setState] = useState<StoredState>(initialState);
+  const [wordIndex, setWordIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("everyday-english-progress");
+      if (saved) setState({ ...initialState, ...JSON.parse(saved) });
+    } catch { /* 浏览器不允许本机存储时，应用仍可使用 */ }
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem("everyday-english-progress", JSON.stringify(state)); } catch { /* ignore */ }
+  }, [state]);
+
+  const completedCount = state.completed.length;
+  const completion = completedCount / tasks.length * 100;
+  const currentWord = vocabulary[wordIndex];
+  const listening = listeningItems[state.listeningIndex % listeningItems.length];
+  const activeMistakes = state.mistakes.filter((item) => !item.reviewed);
+  const accuracy = state.listeningTotal ? Math.round(state.listeningCorrect / state.listeningTotal * 100) : 0;
+  const sentenceCount = useMemo(() => draft.split(/[.!?。！？]+/).filter((part) => part.trim().length > 1).length, [draft]);
+
+  const markCompleted = (id: string) => {
+    setState((current) => current.completed.includes(id) ? current : { ...current, completed: [...current.completed, id] });
+  };
+
+  const openTask = (target: View) => { setView(target); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  const nextTask = () => {
+    const next = tasks.find((task) => !state.completed.includes(task.id));
+    openTask(next?.view ?? "today");
+  };
+
+  const rateWord = (known: boolean) => {
+    const word = currentWord.word;
+    setState((current) => {
+      const knownWords = known
+        ? Array.from(new Set([...current.knownWords, word]))
+        : current.knownWords.filter((item) => item !== word);
+      const completed = knownWords.length >= 4 && !current.completed.includes("vocabulary")
+        ? [...current.completed, "vocabulary"] : current.completed;
+      return { ...current, knownWords, completed };
+    });
+    setWordIndex((current) => (current + 1) % vocabulary.length);
+    setRevealed(false);
+  };
+
+  const submitListening = (choice: string) => {
+    if (selectedAnswer) return;
+    setSelectedAnswer(choice);
+    const correct = choice === listening.answer;
+    setState((current) => {
+      const mistake: Mistake = { id: `${listening.id}-${Date.now()}`, prompt: listening.line, answer: listening.answer, yours: choice, reviewed: false };
+      const completed = !current.completed.includes("listening") ? [...current.completed, "listening"] : current.completed;
+      return {
+        ...current, completed, listeningTotal: current.listeningTotal + 1,
+        listeningCorrect: current.listeningCorrect + (correct ? 1 : 0),
+        mistakes: correct ? current.mistakes : [mistake, ...current.mistakes],
+      };
+    });
+  };
+
+  const nextListening = () => {
+    setState((current) => ({ ...current, listeningIndex: (current.listeningIndex + 1) % listeningItems.length }));
+    setSelectedAnswer(null);
+  };
+
+  const addShadow = () => {
+    setState((current) => {
+      const count = Math.min(3, current.shadowCount + 1);
+      const completed = count >= 3 && !current.completed.includes("shadowing") ? [...current.completed, "shadowing"] : current.completed;
+      return { ...current, shadowCount: count, completed };
+    });
+  };
+
+  const saveOutput = () => {
+    if (!draft.trim()) return;
+    const entry: JournalEntry = { id: String(Date.now()), text: draft.trim(), date: new Date().toLocaleDateString("zh-CN") };
+    setState((current) => ({
+      ...current, journal: [entry, ...current.journal].slice(0, 12),
+      completed: current.completed.includes("output") ? current.completed : [...current.completed, "output"],
+    }));
+    setDraft(""); setSavedNotice(true); window.setTimeout(() => setSavedNotice(false), 2200);
+  };
+
+  const reviewMistake = (id: string) => {
+    setState((current) => {
+      const mistakes = current.mistakes.map((item) => item.id === id ? { ...item, reviewed: true } : item);
+      const allReviewed = mistakes.every((item) => item.reviewed);
+      const completed = allReviewed && !current.completed.includes("review") ? [...current.completed, "review"] : current.completed;
+      return { ...current, mistakes, completed };
+    });
+  };
+
+  const finishEmptyReview = () => markCompleted("review");
+
+  const resetToday = () => {
+    if (!window.confirm("确定清空今天的学习记录吗？")) return;
+    setState(initialState); setView("today"); setDraft(""); setSelectedAnswer(null);
+  };
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" onClick={() => setView("today")} aria-label="Everyday English 首页"><span>E</span><div>Everyday English<small>每天进步一点点</small></div></button>
+        <nav aria-label="学习导航">
+          <button className={view === "today" ? "active" : ""} onClick={() => setView("today")}><i>⌂</i>今日学习</button>
+          <button className={view === "vocabulary" ? "active" : ""} onClick={() => setView("vocabulary")}><i>Aa</i>词汇卡片</button>
+          <button className={view === "listening" ? "active" : ""} onClick={() => setView("listening")}><i>◉</i>听读跟练</button>
+          <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
+          <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
+        </nav>
+        <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
+      </aside>
+
+      <section className="main-panel">
+        {view === "today" && (
+          <>
+            <header className="page-header"><div><p>今天 · 你的 30 分钟学习计划</p><h1>{completedCount === 5 ? "做得很好，今天的学习完成了。" : "你好，今天也学一点英语。"}</h1></div><div className="avatar">You</div></header>
+            <section className="hero-card">
+              <div><span className="eyebrow">TODAY&apos;S FOCUS</span><h2>{completedCount === 5 ? "小步坚持，正在变成真正的能力" : "30 分钟，完成一次学习闭环"}</h2><p>输入、模仿、输出、纠错。每一步都很小，但每一步都算数。</p><button onClick={nextTask}>{completedCount === 5 ? "回顾学习记录" : "继续今日学习"}<span>→</span></button></div>
+              <div className="ring" style={{ background: `conic-gradient(#e7c677 0 ${completion}%, rgba(255,255,255,.13) ${completion}% 100%)` }}><div><strong>{completedCount}</strong><span>/ 5 项</span></div></div>
+            </section>
+            <div className="section-title"><div><span>今日计划</span><h2>一步一步来</h2></div><small>已完成 {completedCount} 项 · 预计 30 分钟</small></div>
+            <section className="task-grid">
+              {tasks.map((task) => {
+                const done = state.completed.includes(task.id);
+                return <article className={done ? "done" : ""} key={task.id}><span className="task-no">{done ? "✓" : task.no}</span><div><small>{task.label}</small><h3>{task.title}</h3><p>{done ? "今天已经完成，可以再次练习。" : task.desc}</p></div><button onClick={() => openTask(task.view)} aria-label={`开始${task.title}`}>→</button></article>;
+              })}
+            </section>
+            <section className="summary-strip"><div><small>词汇掌握</small><b>{state.knownWords.length}<span> / 5</span></b></div><div><small>听力正确率</small><b>{accuracy}<span>%</span></b></div><div><small>已写表达</small><b>{state.journal.length}<span> 篇</span></b></div><button onClick={resetToday}>清空今日记录</button></section>
+          </>
+        )}
+
+        {view === "vocabulary" && (
+          <section className="study-page">
+            <header className="study-head"><div><span className="eyebrow dark">VOCABULARY · 约 6 分钟</span><h1>在句子里记住单词</h1><p>先理解例句，再决定自己是否真的记住了。</p></div><div className="step-count">{wordIndex + 1}<span> / {vocabulary.length}</span></div></header>
+            <div className={`word-card ${revealed ? "revealed" : ""}`}>
+              <div className="word-top"><button className="sound-button" onClick={() => speak(currentWord.word)} aria-label="播放单词发音">▶</button><span>{state.knownWords.includes(currentWord.word) ? "✓ 已记住" : "今日词汇"}</span></div>
+              <h2>{currentWord.word}</h2><p className="ipa">{currentWord.ipa}</p>
+              <div className="example"><button onClick={() => speak(currentWord.example, .78)} aria-label="播放例句">▶</button><div><p>{currentWord.example}</p>{revealed && <span>{currentWord.cn}</span>}</div></div>
+              {!revealed ? <button className="reveal-button" onClick={() => setRevealed(true)}>显示中文与用法</button> : <div className="meaning"><b>{currentWord.meaning}</b><p>{currentWord.note}</p></div>}
+            </div>
+            <div className="rating"><p>你能不看中文理解这个词吗？</p><div><button className="again" onClick={() => rateWord(false)}>还需复习</button><button className="known" onClick={() => rateWord(true)}>记住了 ✓</button></div></div>
+            <div className="dots" aria-label="词汇进度">{vocabulary.map((word, index) => <button key={word.word} onClick={() => { setWordIndex(index); setRevealed(false); }} className={`${index === wordIndex ? "active" : ""} ${state.knownWords.includes(word.word) ? "known" : ""}`} aria-label={`查看 ${word.word}`} />)}</div>
+          </section>
+        )}
+
+        {view === "listening" && (
+          <section className="study-page wide">
+            <header className="study-head"><div><span className="eyebrow dark">LISTEN & SHADOW · 约 14 分钟</span><h1>先听懂，再模仿节奏</h1><p>不要急着看文字。先闭上眼睛听两遍，再回答问题。</p></div><div className="accuracy"><small>今日正确率</small><b>{accuracy}%</b></div></header>
+            <div className="listen-layout">
+              <article className="listen-card">
+                <span className="card-label">第一步 · 听力理解</span>
+                <button className="listen-orb" onClick={() => speak(listening.line)}><i>▶</i><span>播放英语</span></button>
+                <p className="listen-tip">可以反复播放；尽量不要逐字翻译。</p>
+                <div className="question"><h3>{listening.question}</h3><div>{listening.options.map((option) => { const status = selectedAnswer ? option === listening.answer ? "correct" : option === selectedAnswer ? "wrong" : "" : ""; return <button key={option} className={status} onClick={() => submitListening(option)}>{option}</button>; })}</div></div>
+                {selectedAnswer && <div className={`listen-feedback ${selectedAnswer === listening.answer ? "correct" : "wrong"}`}><b>{selectedAnswer === listening.answer ? "听对了！" : `正确答案：${listening.answer}`}</b><p>{listening.line}<span>{listening.cn}</span></p></div>}
+                <button className="next-line" onClick={nextListening}>{selectedAnswer ? "下一段听力 →" : "换一段"}</button>
+              </article>
+              <article className="shadow-card">
+                <span className="card-label">第二步 · 跟读模仿</span><h2>{listening.line}</h2><p>{listening.cn}</p>
+                <div className="rhythm"><span>语音节奏</span><div>{listening.line.split(" ").map((word, index) => <i key={`${word}-${index}`} style={{ height: `${12 + ((index * 7) % 22)}px` }} />)}</div></div>
+                <button className="play-slow" onClick={() => speak(listening.line, .66)}>▶ 慢速播放</button>
+                <div className="repeats"><span>跟读完成后，点亮一次</span><div>{[1,2,3].map((count) => <button key={count} className={state.shadowCount >= count ? "done" : ""} onClick={addShadow}>{state.shadowCount >= count ? "✓" : count}</button>)}</div></div>
+                {state.shadowCount >= 3 && <p className="complete-note">完成三遍跟读。试着脱离文字再说一次。</p>}
+              </article>
+            </div>
+          </section>
+        )}
+
+        {view === "output" && (
+          <section className="study-page wide">
+            <header className="study-head"><div><span className="eyebrow dark">OUTPUT · 约 7 分钟</span><h1>用五句话表达今天</h1><p>简单、清楚、真实就够了。表达比完美更重要。</p></div><div className="step-count">{sentenceCount}<span> / 5 句</span></div></header>
+            <div className="output-layout">
+              <aside className="prompt-card"><span>今日主题</span><h2>How was your day?</h2><p>今天过得怎么样？</p><ul><li><b>Today I...</b><span>今天我……</span></li><li><b>I felt... because...</b><span>我感觉……因为……</span></li><li><b>One thing I noticed was...</b><span>我注意到的一件事是……</span></li><li><b>Tomorrow, I want to...</b><span>明天我想……</span></li></ul><button onClick={() => speak("Today I had a busy but meaningful day. I felt tired because I had a lot to do. One thing I noticed was that I could focus better in the morning. I learned five new English words. Tomorrow, I want to practice again.")}>▶ 听一段示范</button></aside>
+              <div className="writing-card"><div className="writing-top"><span>MY ENGLISH JOURNAL</span><small>{draft.trim().split(/\s+/).filter(Boolean).length} words · {sentenceCount} sentences</small></div><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={"Today I...\nI felt... because...\nOne thing I noticed was...\nI learned...\nTomorrow, I want to..."} aria-label="英语表达输入框" /><div className="writing-actions"><span>{sentenceCount >= 5 ? "✓ 已写满五句话" : `再写 ${Math.max(0, 5 - sentenceCount)} 句就完成了`}</span><button disabled={!draft.trim()} onClick={saveOutput}>保存今天的表达</button></div>{savedNotice && <div className="saved-notice">✓ 已保存到学习记录</div>}</div>
+            </div>
+            {state.journal.length > 0 && <section className="journal-history"><div className="section-title compact"><div><span>最近记录</span><h2>你的英语正在积累</h2></div></div>{state.journal.slice(0,3).map((entry) => <article key={entry.id}><time>{entry.date}</time><p>{entry.text}</p><button onClick={() => speak(entry.text)} aria-label="播放这篇表达">▶</button></article>)}</section>}
+          </section>
+        )}
+
+        {view === "mistakes" && (
+          <section className="study-page">
+            <header className="study-head"><div><span className="eyebrow dark">REVIEW · 约 3 分钟</span><h1>把错误变成下一次的正确</h1><p>重新听一遍，理解答案，然后大声说出完整句子。</p></div><div className="step-count">{activeMistakes.length}<span> 待复习</span></div></header>
+            {activeMistakes.length ? <div className="mistake-list">{activeMistakes.map((item, index) => <article key={item.id}><span className="mistake-no">{String(index + 1).padStart(2,"0")}</span><div><small>听力理解</small><h3>{item.prompt}</h3><p>你的答案：<del>{item.yours}</del></p><p>正确答案：<b>{item.answer}</b></p><button className="replay" onClick={() => speak(item.prompt)} aria-label="重听原句">▶ 重听原句</button></div><button className="reviewed-button" onClick={() => reviewMistake(item.id)}>我理解了 ✓</button></article>)}</div> : <div className="empty-state"><span>✓</span><h2>现在没有待复习的错误</h2><p>做错并不可怕。新的错题会自动出现在这里。</p><button onClick={finishEmptyReview}>{state.completed.includes("review") ? "今日复习已完成" : "完成今日复习"}</button></div>}
+            {state.mistakes.some((item) => item.reviewed) && <div className="reviewed-summary">今天已经理解 {state.mistakes.filter((item) => item.reviewed).length} 个错误。</div>}
+          </section>
+        )}
+      </section>
+    </main>
+  );
+}

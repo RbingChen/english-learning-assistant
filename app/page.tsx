@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { allTopics, topicGroups } from "./topics";
+import { materialPacks } from "./materials";
 
 type View = "today" | "library" | "vocabulary" | "listening" | "output" | "mistakes";
 type LibraryTopic = (typeof allTopics)[number];
@@ -70,6 +71,7 @@ export default function Home() {
   const [libraryQuery, setLibraryQuery] = useState("");
   const [activeGroup, setActiveGroup] = useState("all");
   const [selectedTopic, setSelectedTopic] = useState<LibraryTopic | null>(null);
+  const [topicTab, setTopicTab] = useState<"learn" | "answers" | "practice">("learn");
 
   useEffect(() => {
     try {
@@ -89,6 +91,7 @@ export default function Home() {
   const activeMistakes = state.mistakes.filter((item) => !item.reviewed);
   const accuracy = state.listeningTotal ? Math.round(state.listeningCorrect / state.listeningTotal * 100) : 0;
   const sentenceCount = useMemo(() => draft.split(/[.!?。！？]+/).filter((part) => part.trim().length > 1).length, [draft]);
+  const topicPack = selectedTopic ? materialPacks[selectedTopic.groupId] : null;
   const filteredTopics = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
     return allTopics.filter((topic) => {
@@ -228,13 +231,27 @@ export default function Home() {
                   <div><span>{selectedTopic.groupTitle} · IELTS TOPIC</span><h1>{selectedTopic.title}</h1><p>{selectedTopic.cn}</p><div>{selectedTopic.keywords.map((keyword) => <i key={keyword}>{keyword}</i>)}</div></div>
                   <button className={state.favoriteTopics.includes(selectedTopic.id) ? "saved" : ""} onClick={() => toggleFavorite(selectedTopic.id)}>{state.favoriteTopics.includes(selectedTopic.id) ? "★ 已收藏" : "☆ 收藏 Topic"}</button>
                 </section>
-                <div className="topic-detail-intro"><div><b>4</b><span>考试任务</span></div><p>从个人经历逐步走向抽象讨论。先口头回答，再整理关键词，最后完成写作观点。</p></div>
-                <section className="practice-map">
-                  <article><span className="practice-tag p1">SPEAKING · PART 1</span><small>个人问答 · 20–30秒</small><h2>How important is {selectedTopic.title.toLowerCase()} in your daily life?</h2><p>用“直接回答 + 原因 + 具体例子”组织三句话。</p><button onClick={() => speak(`How important is ${selectedTopic.title.toLowerCase()} in your daily life?`)}>▶ 听题目</button></article>
-                  <article><span className="practice-tag p2">SPEAKING · PART 2</span><small>个人陈述 · 1–2分钟</small><h2>Describe an experience related to {selectedTopic.title.toLowerCase()} that you remember well.</h2><p>说明发生了什么、时间地点、涉及的人，以及它为何难忘。</p><button onClick={() => speak(`Describe an experience related to ${selectedTopic.title.toLowerCase()} that you remember well.`)}>▶ 听题目</button></article>
-                  <article><span className="practice-tag p3">SPEAKING · PART 3</span><small>深度讨论 · 40–60秒</small><h2>How has {selectedTopic.title.toLowerCase()} changed in your country in recent years?</h2><p>从个人、社会和未来三个角度比较，并尝试说明因果。</p><button onClick={() => speak(`How has ${selectedTopic.title.toLowerCase()} changed in your country in recent years?`)}>▶ 听题目</button></article>
-                  <article><span className="practice-tag writing">WRITING · TASK 2</span><small>议论文 · 至少250词</small><h2>Some people believe that {selectedTopic.keywords[0]} should be mainly the responsibility of individuals, while others think institutions should take the lead.</h2><p>Discuss both views and give your own opinion.</p><button onClick={() => { setDraft(`Topic: ${selectedTopic.title}\n\n`); setView("output"); }}>开始列观点 →</button></article>
-                </section>
+                <nav className="material-tabs" aria-label="Topic素材分类"><button className={topicTab === "learn" ? "active" : ""} onClick={() => setTopicTab("learn")}><span>01</span>学习素材</button><button className={topicTab === "answers" ? "active" : ""} onClick={() => setTopicTab("answers")}><span>02</span>参考解答</button><button className={topicTab === "practice" ? "active" : ""} onClick={() => setTopicTab("practice")}><span>03</span>练习题</button></nav>
+                {topicPack && topicTab === "learn" && <>
+                  <div className="topic-detail-intro"><div><b>12</b><span>可复用表达</span></div><p>先学习表达和观点，再进入参考解答。素材来自“{selectedTopic.groupTitle}”主题馆，并结合当前Topic的关键词。</p></div>
+                  <section className="material-section"><div className="material-title"><div><span>VOCABULARY & COLLOCATIONS</span><h2>核心词汇与搭配</h2></div><small>点击播放英语</small></div><div className="vocab-bank">{selectedTopic.keywords.map((term) => <button key={term} onClick={() => speak(term)}><span>Topic keyword</span><b>{term}</b><em>当前Topic核心表达</em><i>▶</i></button>)}{topicPack.vocabulary.map(([term, cn]) => <button key={term} onClick={() => speak(term)}><span>Reusable phrase</span><b>{term}</b><em>{cn}</em><i>▶</i></button>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>IDEA BANK</span><h2>双语观点素材</h2></div><small>可以用于口语Part 3和写作</small></div><div className="idea-bank">{topicPack.ideas.map((idea, index) => <article key={idea.title}><span>{String(index + 1).padStart(2,"0")}</span><div><h3>{idea.title}</h3><p>{idea.cn}</p><blockquote>{idea.en}</blockquote><button onClick={() => speak(idea.en)}>▶ 听英文观点</button></div></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>REUSABLE SENTENCES</span><h2>当前Topic可直接复用的句子</h2></div></div><div className="sentence-bank"><article><b>引入话题</b><p>{selectedTopic.keywords[0]} has become an increasingly important part of modern life.</p><button onClick={() => speak(`${selectedTopic.keywords[0]} has become an increasingly important part of modern life.`)}>▶</button></article><article><b>补充对比</b><p>While {selectedTopic.keywords[1]} offers clear benefits, it may also create new challenges.</p><button onClick={() => speak(`While ${selectedTopic.keywords[1]} offers clear benefits, it may also create new challenges.`)}>▶</button></article><article><b>提出方案</b><p>A balanced approach should take {selectedTopic.keywords[2]} into account.</p><button onClick={() => speak(`A balanced approach should take ${selectedTopic.keywords[2]} into account.`)}>▶</button></article></div></section>
+                </>}
+                {topicPack && topicTab === "answers" && <>
+                  <div className="topic-detail-intro"><div><b>2</b><span>完整参考</span></div><p>参考答案用于学习结构、词组和论证方式。不要整段背诵，挑选适合自己的表达重新组织。</p></div>
+                  <section className="answer-layout"><article className="model-answer speaking-answer"><div className="answer-head"><span>SPEAKING MODEL</span><button onClick={() => speak(topicPack.speaking, .76)}>▶ 播放完整答案</button></div><h2>口语参考答案</h2><p>{topicPack.speaking}</p><div className="answer-notes"><span><b>结构</b>观点 → 具体经历 → 反思</span><span><b>建议</b>替换人物、时间和细节，变成自己的答案</span></div></article><article className="model-answer writing-answer"><div className="answer-head"><span>WRITING MODEL</span><button onClick={() => speak(topicPack.paragraph, .76)}>▶ 播放范文段落</button></div><h2>写作论证素材</h2><ol>{topicPack.outline.map((point) => <li key={point}>{point}</li>)}</ol><blockquote>{topicPack.paragraph}</blockquote><div className="answer-notes"><span><b>结构</b>主题句 → 解释 → 条件或对比 → 结论</span><span><b>用法</b>作为主体段范例，不是完整作文</span></div></article></section>
+                  <section className="language-patterns"><div className="material-title"><div><span>ANSWER TOOLKIT</span><h2>解答结构模板</h2></div></div><div><article><span>给出观点</span><p>From my perspective, the main issue is not whether ..., but how ...</p></article><article><span>解释原因</span><p>This is largely because ..., which means that ...</p></article><article><span>承认另一面</span><p>Admittedly, ...; nevertheless, this does not mean that ...</p></article><article><span>提出方案</span><p>A more practical approach would be to ..., while also ...</p></article></div></section>
+                </>}
+                {topicTab === "practice" && <>
+                  <div className="topic-detail-intro"><div><b>4</b><span>考试任务</span></div><p>学完前面的表达和参考解答后，再尝试独立作答。不要照抄范文。</p></div>
+                  <section className="practice-map">
+                    <article><span className="practice-tag p1">SPEAKING · PART 1</span><small>个人问答 · 20–30秒</small><h2>How important is {selectedTopic.title.toLowerCase()} in your daily life?</h2><p>用“直接回答 + 原因 + 具体例子”组织三句话。</p><button onClick={() => speak(`How important is ${selectedTopic.title.toLowerCase()} in your daily life?`)}>▶ 听题目</button></article>
+                    <article><span className="practice-tag p2">SPEAKING · PART 2</span><small>个人陈述 · 1–2分钟</small><h2>Describe an experience related to {selectedTopic.title.toLowerCase()} that you remember well.</h2><p>说明发生了什么、时间地点、涉及的人，以及它为何难忘。</p><button onClick={() => speak(`Describe an experience related to ${selectedTopic.title.toLowerCase()} that you remember well.`)}>▶ 听题目</button></article>
+                    <article><span className="practice-tag p3">SPEAKING · PART 3</span><small>深度讨论 · 40–60秒</small><h2>How has {selectedTopic.title.toLowerCase()} changed in your country in recent years?</h2><p>从个人、社会和未来三个角度比较，并尝试说明因果。</p><button onClick={() => speak(`How has ${selectedTopic.title.toLowerCase()} changed in your country in recent years?`)}>▶ 听题目</button></article>
+                    <article><span className="practice-tag writing">WRITING · TASK 2</span><small>议论文 · 至少250词</small><h2>Some people believe that {selectedTopic.keywords[0]} should be mainly the responsibility of individuals, while others think institutions should take the lead.</h2><p>Discuss both views and give your own opinion.</p><button onClick={() => { setDraft(`Topic: ${selectedTopic.title}\n\n`); setView("output"); }}>开始列观点 →</button></article>
+                  </section>
+                </>}
                 <section className="topic-actions"><div><span>本 Topic 的重点表达</span><b>{selectedTopic.keywords.join(" · ")}</b></div><button className={state.completedTopics.includes(selectedTopic.id) ? "done" : ""} onClick={() => toggleTopicComplete(selectedTopic.id)}>{state.completedTopics.includes(selectedTopic.id) ? "✓ 已完成本 Topic" : "标记本 Topic 已完成"}</button></section>
               </>
             ) : (
@@ -245,7 +262,7 @@ export default function Home() {
                   <aside className="group-list"><button className={activeGroup === "all" ? "active" : ""} onClick={() => setActiveGroup("all")}><span>ALL</span><b>全部主题</b><em>72</em></button>{topicGroups.map((group) => <button key={group.id} className={activeGroup === group.id ? "active" : ""} onClick={() => setActiveGroup(group.id)}><span>{group.number}</span><b>{group.cn}</b><em>4</em></button>)}</aside>
                   <div className="topic-results">
                     <div className="result-head"><div><span>{activeGroup === "all" ? "全部素材" : activeGroup === "favorites" ? "我的收藏" : topicGroups.find((group) => group.id === activeGroup)?.cn}</span><h2>{filteredTopics.length} 个 Topic</h2></div><small>点击卡片查看完整题型</small></div>
-                    {filteredTopics.length ? <div className="topic-grid">{filteredTopics.map((topic, index) => <article key={topic.id} className={state.completedTopics.includes(topic.id) ? "completed" : ""}><div className="topic-card-top"><span>{String(index + 1).padStart(2,"0")}</span><button onClick={() => toggleFavorite(topic.id)} aria-label={`收藏 ${topic.title}`}>{state.favoriteTopics.includes(topic.id) ? "★" : "☆"}</button></div><small>{topic.groupTitle}</small><h3>{topic.title}</h3><p>{topic.cn}</p><div>{topic.keywords.slice(0,2).map((keyword) => <i key={keyword}>{keyword}</i>)}</div><button className="open-topic" onClick={() => { setSelectedTopic(topic); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{state.completedTopics.includes(topic.id) ? "再次练习" : "查看练习"}<span>→</span></button></article>)}</div> : <div className="library-empty"><span>⌕</span><h3>没有找到相关Topic</h3><p>换一个关键词，或查看全部主题。</p><button onClick={() => { setLibraryQuery(""); setActiveGroup("all"); }}>查看全部</button></div>}
+                    {filteredTopics.length ? <div className="topic-grid">{filteredTopics.map((topic, index) => <article key={topic.id} className={state.completedTopics.includes(topic.id) ? "completed" : ""}><div className="topic-card-top"><span>{String(index + 1).padStart(2,"0")}</span><button onClick={() => toggleFavorite(topic.id)} aria-label={`收藏 ${topic.title}`}>{state.favoriteTopics.includes(topic.id) ? "★" : "☆"}</button></div><small>{topic.groupTitle}</small><h3>{topic.title}</h3><p>{topic.cn}</p><div>{topic.keywords.slice(0,2).map((keyword) => <i key={keyword}>{keyword}</i>)}</div><button className="open-topic" onClick={() => { setSelectedTopic(topic); setTopicTab("learn"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{state.completedTopics.includes(topic.id) ? "再次学习" : "进入学习"}<span>→</span></button></article>)}</div> : <div className="library-empty"><span>⌕</span><h3>没有找到相关Topic</h3><p>换一个关键词，或查看全部主题。</p><button onClick={() => { setLibraryQuery(""); setActiveGroup("all"); }}>查看全部</button></div>}
                   </div>
                 </div>
               </>

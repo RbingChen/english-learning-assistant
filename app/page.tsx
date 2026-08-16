@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { allTopics, topicGroups } from "./topics";
 
-type View = "today" | "vocabulary" | "listening" | "output" | "mistakes";
+type View = "today" | "library" | "vocabulary" | "listening" | "output" | "mistakes";
+type LibraryTopic = (typeof allTopics)[number];
 type Mistake = { id: string; prompt: string; answer: string; yours: string; reviewed: boolean };
 type JournalEntry = { id: string; text: string; date: string };
 type StoredState = {
@@ -14,11 +16,14 @@ type StoredState = {
   listeningTotal: number;
   mistakes: Mistake[];
   journal: JournalEntry[];
+  favoriteTopics: string[];
+  completedTopics: string[];
 };
 
 const initialState: StoredState = {
   completed: [], knownWords: [], shadowCount: 0, listeningIndex: 0,
   listeningCorrect: 0, listeningTotal: 0, mistakes: [], journal: [],
+  favoriteTopics: [], completedTopics: [],
 };
 
 const vocabulary = [
@@ -62,6 +67,9 @@ export default function Home() {
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [activeGroup, setActiveGroup] = useState("all");
+  const [selectedTopic, setSelectedTopic] = useState<LibraryTopic | null>(null);
 
   useEffect(() => {
     try {
@@ -81,6 +89,22 @@ export default function Home() {
   const activeMistakes = state.mistakes.filter((item) => !item.reviewed);
   const accuracy = state.listeningTotal ? Math.round(state.listeningCorrect / state.listeningTotal * 100) : 0;
   const sentenceCount = useMemo(() => draft.split(/[.!?。！？]+/).filter((part) => part.trim().length > 1).length, [draft]);
+  const filteredTopics = useMemo(() => {
+    const query = libraryQuery.trim().toLowerCase();
+    return allTopics.filter((topic) => {
+      const inGroup = activeGroup === "all" || (activeGroup === "favorites" ? state.favoriteTopics.includes(topic.id) : topic.groupId === activeGroup);
+      const matches = !query || `${topic.title} ${topic.cn} ${topic.keywords.join(" ")} ${topic.groupTitle}`.toLowerCase().includes(query);
+      return inGroup && matches;
+    });
+  }, [activeGroup, libraryQuery, state.favoriteTopics]);
+
+  const toggleFavorite = (id: string) => {
+    setState((current) => ({ ...current, favoriteTopics: current.favoriteTopics.includes(id) ? current.favoriteTopics.filter((item) => item !== id) : [...current.favoriteTopics, id] }));
+  };
+
+  const toggleTopicComplete = (id: string) => {
+    setState((current) => ({ ...current, completedTopics: current.completedTopics.includes(id) ? current.completedTopics.filter((item) => item !== id) : [...current.completedTopics, id] }));
+  };
 
   const markCompleted = (id: string) => {
     setState((current) => current.completed.includes(id) ? current : { ...current, completed: [...current.completed, id] });
@@ -167,6 +191,7 @@ export default function Home() {
         <button className="brand" onClick={() => setView("today")} aria-label="Everyday English 首页"><span>E</span><div>Everyday English<small>每天进步一点点</small></div></button>
         <nav aria-label="学习导航">
           <button className={view === "today" ? "active" : ""} onClick={() => setView("today")}><i>⌂</i>今日学习</button>
+          <button className={view === "library" ? "active" : ""} onClick={() => { setView("library"); setSelectedTopic(null); }}><i>▦</i>雅思素材库</button>
           <button className={view === "vocabulary" ? "active" : ""} onClick={() => setView("vocabulary")}><i>Aa</i>词汇卡片</button>
           <button className={view === "listening" ? "active" : ""} onClick={() => setView("listening")}><i>◉</i>听读跟练</button>
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
@@ -192,6 +217,40 @@ export default function Home() {
             </section>
             <section className="summary-strip"><div><small>词汇掌握</small><b>{state.knownWords.length}<span> / 5</span></b></div><div><small>听力正确率</small><b>{accuracy}<span>%</span></b></div><div><small>已写表达</small><b>{state.journal.length}<span> 篇</span></b></div><button onClick={resetToday}>清空今日记录</button></section>
           </>
+        )}
+
+        {view === "library" && (
+          <section className="library-page">
+            {selectedTopic ? (
+              <>
+                <button className="library-back" onClick={() => setSelectedTopic(null)}>← 返回素材库</button>
+                <section className="topic-detail-hero">
+                  <div><span>{selectedTopic.groupTitle} · IELTS TOPIC</span><h1>{selectedTopic.title}</h1><p>{selectedTopic.cn}</p><div>{selectedTopic.keywords.map((keyword) => <i key={keyword}>{keyword}</i>)}</div></div>
+                  <button className={state.favoriteTopics.includes(selectedTopic.id) ? "saved" : ""} onClick={() => toggleFavorite(selectedTopic.id)}>{state.favoriteTopics.includes(selectedTopic.id) ? "★ 已收藏" : "☆ 收藏 Topic"}</button>
+                </section>
+                <div className="topic-detail-intro"><div><b>4</b><span>考试任务</span></div><p>从个人经历逐步走向抽象讨论。先口头回答，再整理关键词，最后完成写作观点。</p></div>
+                <section className="practice-map">
+                  <article><span className="practice-tag p1">SPEAKING · PART 1</span><small>个人问答 · 20–30秒</small><h2>How important is {selectedTopic.title.toLowerCase()} in your daily life?</h2><p>用“直接回答 + 原因 + 具体例子”组织三句话。</p><button onClick={() => speak(`How important is ${selectedTopic.title.toLowerCase()} in your daily life?`)}>▶ 听题目</button></article>
+                  <article><span className="practice-tag p2">SPEAKING · PART 2</span><small>个人陈述 · 1–2分钟</small><h2>Describe an experience related to {selectedTopic.title.toLowerCase()} that you remember well.</h2><p>说明发生了什么、时间地点、涉及的人，以及它为何难忘。</p><button onClick={() => speak(`Describe an experience related to ${selectedTopic.title.toLowerCase()} that you remember well.`)}>▶ 听题目</button></article>
+                  <article><span className="practice-tag p3">SPEAKING · PART 3</span><small>深度讨论 · 40–60秒</small><h2>How has {selectedTopic.title.toLowerCase()} changed in your country in recent years?</h2><p>从个人、社会和未来三个角度比较，并尝试说明因果。</p><button onClick={() => speak(`How has ${selectedTopic.title.toLowerCase()} changed in your country in recent years?`)}>▶ 听题目</button></article>
+                  <article><span className="practice-tag writing">WRITING · TASK 2</span><small>议论文 · 至少250词</small><h2>Some people believe that {selectedTopic.keywords[0]} should be mainly the responsibility of individuals, while others think institutions should take the lead.</h2><p>Discuss both views and give your own opinion.</p><button onClick={() => { setDraft(`Topic: ${selectedTopic.title}\n\n`); setView("output"); }}>开始列观点 →</button></article>
+                </section>
+                <section className="topic-actions"><div><span>本 Topic 的重点表达</span><b>{selectedTopic.keywords.join(" · ")}</b></div><button className={state.completedTopics.includes(selectedTopic.id) ? "done" : ""} onClick={() => toggleTopicComplete(selectedTopic.id)}>{state.completedTopics.includes(selectedTopic.id) ? "✓ 已完成本 Topic" : "标记本 Topic 已完成"}</button></section>
+              </>
+            ) : (
+              <>
+                <header className="library-head"><div><span className="eyebrow dark">IELTS TOPIC LIBRARY · 本地素材</span><h1>从熟悉生活，走向深度表达</h1><p>18个主题馆、72个核心Topic。每个Topic贯通口语Part 1–3和写作Task 2。</p></div><div className="library-stats"><div><b>18</b><span>主题馆</span></div><div><b>72</b><span>Topics</span></div><div><b>{state.completedTopics.length}</b><span>已完成</span></div></div></header>
+                <div className="library-tools"><label><span>⌕</span><input value={libraryQuery} onChange={(event) => setLibraryQuery(event.target.value)} placeholder="搜索 Topic、中文或关键词" aria-label="搜索雅思Topic" /></label><button className={activeGroup === "favorites" ? "active" : ""} onClick={() => setActiveGroup(activeGroup === "favorites" ? "all" : "favorites")}>★ 我的收藏 {state.favoriteTopics.length}</button></div>
+                <div className="library-layout">
+                  <aside className="group-list"><button className={activeGroup === "all" ? "active" : ""} onClick={() => setActiveGroup("all")}><span>ALL</span><b>全部主题</b><em>72</em></button>{topicGroups.map((group) => <button key={group.id} className={activeGroup === group.id ? "active" : ""} onClick={() => setActiveGroup(group.id)}><span>{group.number}</span><b>{group.cn}</b><em>4</em></button>)}</aside>
+                  <div className="topic-results">
+                    <div className="result-head"><div><span>{activeGroup === "all" ? "全部素材" : activeGroup === "favorites" ? "我的收藏" : topicGroups.find((group) => group.id === activeGroup)?.cn}</span><h2>{filteredTopics.length} 个 Topic</h2></div><small>点击卡片查看完整题型</small></div>
+                    {filteredTopics.length ? <div className="topic-grid">{filteredTopics.map((topic, index) => <article key={topic.id} className={state.completedTopics.includes(topic.id) ? "completed" : ""}><div className="topic-card-top"><span>{String(index + 1).padStart(2,"0")}</span><button onClick={() => toggleFavorite(topic.id)} aria-label={`收藏 ${topic.title}`}>{state.favoriteTopics.includes(topic.id) ? "★" : "☆"}</button></div><small>{topic.groupTitle}</small><h3>{topic.title}</h3><p>{topic.cn}</p><div>{topic.keywords.slice(0,2).map((keyword) => <i key={keyword}>{keyword}</i>)}</div><button className="open-topic" onClick={() => { setSelectedTopic(topic); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{state.completedTopics.includes(topic.id) ? "再次练习" : "查看练习"}<span>→</span></button></article>)}</div> : <div className="library-empty"><span>⌕</span><h3>没有找到相关Topic</h3><p>换一个关键词，或查看全部主题。</p><button onClick={() => { setLibraryQuery(""); setActiveGroup("all"); }}>查看全部</button></div>}
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
         )}
 
         {view === "vocabulary" && (

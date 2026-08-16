@@ -5,6 +5,7 @@ import { allTopics, topicGroups } from "./topics";
 import { materialPacks } from "./materials";
 import { topicVocabulary } from "./vocabulary";
 import { englishDefinitions, extraVocabulary, topicDialogues } from "./expansion";
+import { buildTopicLexicon, type LexiconKind } from "./academic";
 
 type View = "today" | "library" | "vocabulary" | "listening" | "output" | "mistakes";
 type LibraryTopic = (typeof allTopics)[number];
@@ -110,6 +111,23 @@ function speak(text: string, rate = 0.92) {
   window.speechSynthesis.speak(utterance);
 }
 
+const answerConnectors = ["from my perspective", "personally", "for example", "to begin with", "in addition", "however", "nevertheless", "as a result", "this is because", "on the other hand", "in conclusion", "overall", "provided that"];
+
+function HighlightedAnswer({ text, topicTerms, phrases }: { text: string; topicTerms: string[]; phrases: string[] }) {
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const phraseSet = new Set(phrases.map((item) => item.toLowerCase()));
+  const topicSet = new Set(topicTerms.map((item) => item.toLowerCase()));
+  const connectorSet = new Set(answerConnectors);
+  const candidates = Array.from(new Set([...phrases, ...topicTerms, ...answerConnectors])).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!candidates.length) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${candidates.map(escape).join("|")})`, "gi"));
+  return <>{parts.map((part, index) => {
+    const key = part.toLowerCase();
+    const kind = phraseSet.has(key) ? "phrase" : topicSet.has(key) ? "topic" : connectorSet.has(key) ? "connector" : "";
+    return kind ? <mark className={`answer-highlight ${kind}`} key={`${part}-${index}`}>{part}</mark> : <span key={`${part}-${index}`}>{part}</span>;
+  })}</>;
+}
+
 export default function Home() {
   const [view, setView] = useState<View>("today");
   const [state, setState] = useState<StoredState>(initialState);
@@ -124,6 +142,9 @@ export default function Home() {
   const [topicTab, setTopicTab] = useState<"learn" | "answers" | "practice">("learn");
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceName, setVoiceName] = useState("");
+  const [lexiconQuery, setLexiconQuery] = useState("");
+  const [lexiconFilter, setLexiconFilter] = useState<"all" | LexiconKind>("all");
+  const [lexiconLimit, setLexiconLimit] = useState(36);
 
   useEffect(() => {
     try {
@@ -162,6 +183,12 @@ export default function Home() {
     if (voiceName) localStorage.setItem("everyday-english-voice-v3", voiceName);
   }, [voiceName]);
 
+  useEffect(() => {
+    setLexiconQuery("");
+    setLexiconFilter("all");
+    setLexiconLimit(36);
+  }, [selectedTopic?.id]);
+
   const completedCount = state.completed.length;
   const completion = completedCount / tasks.length * 100;
   const currentWord = vocabulary[wordIndex];
@@ -174,12 +201,39 @@ export default function Home() {
   const definitions = selectedTopic ? englishDefinitions[selectedTopic.groupId] ?? [] : [];
   const extraWords = selectedTopic ? extraVocabulary[selectedTopic.groupId] ?? [] : [];
   const dialogue = selectedTopic ? topicDialogues[selectedTopic.groupId] : null;
+  const fullLexicon = selectedTopic && topicPack ? buildTopicLexicon({ keywords: selectedTopic.keywords, core: detailedVocabulary, related: extraWords, collocations: topicPack.vocabulary }) : [];
+  const filteredLexicon = fullLexicon.filter((item) => {
+    const matchesFilter = lexiconFilter === "all" || item.kind === lexiconFilter;
+    const query = lexiconQuery.trim().toLowerCase();
+    return matchesFilter && (!query || `${item.term} ${item.cn} ${item.definition ?? ""}`.toLowerCase().includes(query));
+  });
+  const answerTopicTerms = selectedTopic ? [...selectedTopic.keywords, ...detailedVocabulary.map((item) => item.word), ...extraWords.map(([term]) => term)] : [];
+  const answerPhrases = topicPack ? [...topicPack.vocabulary.map(([term]) => term), "individual responsibility", "public support", "informed choices", "social effects", "long-term well-being", "shared responsibility", "sustainable outcomes", "well-designed public support"] : [];
   const exampleSentences = selectedTopic && topicPack ? [
     ...detailedVocabulary.map((item, index) => ({ label: `核心词 ${String(index + 1).padStart(2, "0")}`, en: item.example, cn: `含核心词：${item.word}（${item.cn}）` })),
     ...topicPack.ideas.map((idea, index) => ({ label: `观点句 ${String(index + 1).padStart(2, "0")}`, en: idea.en, cn: idea.cn })),
     { label: "引入话题", en: `The issue of ${selectedTopic.keywords[0]} has become increasingly important in modern life.`, cn: `${selectedTopic.keywords[0]} 这一议题在现代生活中变得越来越重要。` },
     { label: "补充对比", en: `While ${selectedTopic.keywords[1]} offers clear benefits, it may also create new challenges.`, cn: `${selectedTopic.keywords[1]} 虽有明显好处，也可能带来新的挑战。` },
     { label: "提出方案", en: `A balanced approach should take ${selectedTopic.keywords[2]} into account.`, cn: `平衡的方案应当把 ${selectedTopic.keywords[2]} 考虑在内。` },
+  ] : [];
+  const part1Answers = selectedTopic ? [
+    { question: `Is ${selectedTopic.title.toLowerCase()} important in your life?`, answer: `Personally, I think ${selectedTopic.keywords[0]} plays an important role in my daily life. This is because it affects both my decisions and the way I interact with other people. For example, even a small improvement can make everyday experiences more positive.` },
+    { question: `Has your view of ${selectedTopic.title.toLowerCase()} changed?`, answer: `Yes, definitely. I used to focus mainly on ${selectedTopic.keywords[1]}, whereas I now pay much more attention to ${selectedTopic.keywords[2]}. As a result, my view has become more balanced and practical.` },
+    { question: `Would you like to learn more about this topic?`, answer: `I would. From my perspective, a better understanding of ${selectedTopic.keywords[0]} could help me make more informed choices. In addition, it is a subject that affects people of different ages and backgrounds.` },
+  ] : [];
+  const part3Answers = selectedTopic && topicPack ? topicPack.ideas.map((idea, index) => ({
+    question: [
+      `Why is ${selectedTopic.title.toLowerCase()} important to society?`,
+      `What problems are commonly associated with ${selectedTopic.title.toLowerCase()}?`,
+      `How might this topic change in the future?`,
+    ][index],
+    answer: `${index === 0 ? "To begin with" : index === 1 ? "However" : "From my perspective"}, ${idea.en} This is because individual choices often produce wider social effects. For example, changes in ${selectedTopic.keywords[index]} may influence both access to opportunities and people's long-term well-being.`,
+  })) : [];
+  const essayParagraphs = selectedTopic && topicPack ? [
+    { label: "INTRODUCTION", text: `The issue of ${selectedTopic.keywords[0]} has attracted considerable public attention. While some people emphasise individual responsibility, others believe that institutions should take the lead. From my perspective, the most effective approach is to combine personal action with well-designed public support.` },
+    { label: "BODY 1", text: `To begin with, ${topicPack.ideas[0].en} ${topicPack.paragraph} For example, targeted support can remove practical barriers while still encouraging individuals to make responsible choices.` },
+    { label: "BODY 2", text: `However, ${topicPack.ideas[1].en} In addition, policies that ignore ${selectedTopic.keywords[1]} may create unintended consequences. A balanced strategy should therefore consider ${selectedTopic.keywords[2]}, provide reliable information, and evaluate results over the long term.` },
+    { label: "CONCLUSION", text: `In conclusion, neither individuals nor institutions can address this issue alone. Overall, shared responsibility is more likely to produce fair and sustainable outcomes, provided that policies remain practical, transparent, and responsive to evidence.` },
   ] : [];
   const filteredTopics = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
@@ -323,17 +377,22 @@ export default function Home() {
                 </section>
                 <nav className="material-tabs" aria-label="Topic素材分类"><button className={topicTab === "learn" ? "active" : ""} onClick={() => setTopicTab("learn")}><span>01</span>学习素材</button><button className={topicTab === "answers" ? "active" : ""} onClick={() => setTopicTab("answers")}><span>02</span>参考解答</button><button className={topicTab === "practice" ? "active" : ""} onClick={() => setTopicTab("practice")}><span>03</span>练习题</button></nav>
                 {topicPack && topicTab === "learn" && <>
-                  <div className="topic-detail-intro material-overview"><div><b>23+</b><span>词汇与表达</span></div><p>每个Topic现在包含双语词典、英文释义、扩展词汇、高频搭配、12条例句和一段完整场景对话。先理解，再听读，最后拿去表达。</p></div>
+                  <div className="topic-detail-intro material-overview"><div><b>{fullLexicon.length}</b><span>词汇与表达</span></div><p>每个Topic现有200+词汇资源：核心词做深度学习，学术词和Topic表达用于检索扩充；另外包含12条例句和一段完整场景对话。</p></div>
                   <section className="material-section"><div className="material-title"><div><span>CORE DICTIONARY · BRITISH IPA</span><h2>核心单词双语详解</h2></div><small>{detailedVocabulary.length}个词 · 中英释义 · 可听例句</small></div><div className="word-dictionary">{detailedVocabulary.map((item, index) => <article key={item.word}><div className="dictionary-head"><div><h3>{item.word}</h3><p>{item.ipa} <span>{item.pos}</span></p></div><button onClick={() => speak(item.word)} aria-label={`播放 ${item.word}`}>▶</button></div><div className="dictionary-meaning"><span>中文</span><strong>{item.cn}</strong><p>{item.note}</p></div><div className="dictionary-definition"><span>ENGLISH DEFINITION</span><p>{definitions[index]}</p><button onClick={() => speak(definitions[index], .88)} aria-label={`播放 ${item.word} 英文释义`}>▶</button></div><blockquote>{item.example}</blockquote><button className="example-audio" onClick={() => speak(item.example, .88)}>▶ 播放例句</button></article>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>EXTENDED VOCABULARY</span><h2>相关词汇扩展</h2></div><small>{extraWords.length}个补充词 · 点击听发音</small></div><div className="extended-vocabulary">{extraWords.map(([word, cn], index) => <button key={word} onClick={() => speak(word)}><span>{String(index + 1).padStart(2,"0")}</span><div><b>{word}</b><em>{cn}</em></div><i>▶</i></button>)}</div></section>
+                  <section className="material-section lexicon-section"><div className="material-title"><div><span>COMPLETE TOPIC LEXICON</span><h2>完整Topic词汇库</h2></div><small>{filteredLexicon.length} / {fullLexicon.length} 条</small></div><div className="lexicon-toolbar"><label><span>⌕</span><input value={lexiconQuery} onChange={(event) => { setLexiconQuery(event.target.value); setLexiconLimit(36); }} placeholder="搜索英文、中文或释义" aria-label="搜索Topic词汇" /></label><div>{(["all","core","related","collocation","academic","topic"] as const).map((kind) => <button className={lexiconFilter === kind ? "active" : ""} onClick={() => { setLexiconFilter(kind); setLexiconLimit(36); }} key={kind}>{({ all:"全部", core:"核心词", related:"相关词", collocation:"高频搭配", academic:"学术通用", topic:"Topic表达" })[kind]}</button>)}</div></div><div className="lexicon-grid">{filteredLexicon.slice(0, lexiconLimit).map((item, index) => <article key={`${item.kind}-${item.term}-${index}`}><div><span className={`lexicon-kind ${item.kind}`}>{({ core:"核心", related:"相关", collocation:"搭配", academic:"学术", topic:"Topic" })[item.kind]}</span><button onClick={() => speak(item.term)} aria-label={`播放 ${item.term}`}>▶</button></div><h3>{item.term}</h3><p>{item.pos && <b>{item.pos}</b>}{item.cn}</p>{item.definition && <small>{item.definition}</small>}</article>)}</div>{lexiconLimit < filteredLexicon.length && <button className="load-more" onClick={() => setLexiconLimit((current) => current + 48)}>继续显示 · 还剩 {filteredLexicon.length - lexiconLimit} 条</button>}</section>
                   <section className="material-section"><div className="material-title"><div><span>COLLOCATIONS & TOPIC LANGUAGE</span><h2>高频搭配与Topic关键词</h2></div><small>9组表达 · 点击播放</small></div><div className="vocab-bank">{selectedTopic.keywords.map((term) => <button key={term} onClick={() => speak(term)}><span>Topic keyword</span><b>{term}</b><em>当前Topic核心表达</em><i>▶</i></button>)}{topicPack.vocabulary.map(([term, cn]) => <button key={term} onClick={() => speak(term)}><span>Reusable phrase</span><b>{term}</b><em>{cn}</em><i>▶</i></button>)}</div></section>
                   {dialogue && <section className="material-section"><div className="material-title"><div><span>REAL-LIFE DIALOGUE</span><h2>双语场景对话</h2></div><small>6轮对话 · 逐句听读</small></div><article className="dialogue-card"><header><div><span>SCENE</span><h3>{dialogue.title}</h3><p>{dialogue.setting}</p></div><button onClick={() => speak(dialogue.lines.map((line) => line.en).join(" "), .9)}>▶ 播放完整对话</button></header><div>{dialogue.lines.map((line, index) => <div className="dialogue-line" key={`${line.speaker}-${index}`}><span className="dialogue-avatar">{line.speaker.slice(0,1)}</span><div><b>{line.speaker}</b><p>{line.en}</p><small>{line.cn}</small></div><button onClick={() => speak(line.en, .9)} aria-label={`播放第${index + 1}句`}>▶</button></div>)}</div></article></section>}
                   <section className="material-section"><div className="material-title"><div><span>IDEA BANK</span><h2>双语观点素材</h2></div><small>可以用于口语Part 3和写作</small></div><div className="idea-bank">{topicPack.ideas.map((idea, index) => <article key={idea.title}><span>{String(index + 1).padStart(2,"0")}</span><div><h3>{idea.title}</h3><p>{idea.cn}</p><blockquote>{idea.en}</blockquote><button onClick={() => speak(idea.en)}>▶ 听英文观点</button></div></article>)}</div></section>
                   <section className="material-section"><div className="material-title"><div><span>EXAMPLE SENTENCE LIBRARY</span><h2>英文例句库</h2></div><small>{exampleSentences.length}条例句 · 双语理解 · 逐句播放</small></div><div className="example-library">{exampleSentences.map((sentence, index) => <article key={`${sentence.label}-${index}`}><div><span>{sentence.label}</span><button onClick={() => speak(sentence.en, .88)} aria-label={`播放例句${index + 1}`}>▶</button></div><p>{sentence.en}</p><small>{sentence.cn}</small></article>)}</div></section>
                 </>}
                 {topicPack && topicTab === "answers" && <>
-                  <div className="topic-detail-intro"><div><b>2</b><span>完整参考</span></div><p>参考答案用于学习结构、词组和论证方式。不要整段背诵，挑选适合自己的表达重新组织。</p></div>
-                  <section className="answer-layout"><article className="model-answer speaking-answer"><div className="answer-head"><span>SPEAKING MODEL</span><button onClick={() => speak(topicPack.speaking, .88)}>▶ 播放完整答案</button></div><h2>口语参考答案</h2><p>{topicPack.speaking}</p><div className="answer-notes"><span><b>结构</b>观点 → 具体经历 → 反思</span><span><b>建议</b>替换人物、时间和细节，变成自己的答案</span></div></article><article className="model-answer writing-answer"><div className="answer-head"><span>WRITING MODEL</span><button onClick={() => speak(topicPack.paragraph, .88)}>▶ 播放范文段落</button></div><h2>写作论证素材</h2><ol>{topicPack.outline.map((point) => <li key={point}>{point}</li>)}</ol><blockquote>{topicPack.paragraph}</blockquote><div className="answer-notes"><span><b>结构</b>主题句 → 解释 → 条件或对比 → 结论</span><span><b>用法</b>作为主体段范例，不是完整作文</span></div></article></section>
+                  <div className="topic-detail-intro"><div><b>8</b><span>参考解答组</span></div><p>覆盖口语Part 1、Part 2、Part 3和完整写作结构。黄色是Topic词汇，绿色是高频短语，紫色是逻辑连接词。</p></div>
+                  <div className="answer-legend"><span><i className="topic" />Topic词汇</span><span><i className="phrase" />高频短语</span><span><i className="connector" />逻辑连接词</span></div>
+                  <section className="material-section"><div className="material-title"><div><span>SPEAKING · PART 1</span><h2>个人问答参考</h2></div><small>3题 · 每题20–30秒</small></div><div className="short-answer-grid">{part1Answers.map((item, index) => <article key={item.question}><header><span>P1 · 0{index + 1}</span><button onClick={() => speak(item.answer, .9)}>▶</button></header><h3>{item.question}</h3><p><HighlightedAnswer text={item.answer} topicTerms={answerTopicTerms} phrases={answerPhrases} /></p></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>SPEAKING · PART 2</span><h2>完整个人陈述</h2></div><small>目标1–2分钟</small></div><article className="model-answer featured-answer"><div className="answer-head"><span>FULL MODEL ANSWER</span><button onClick={() => speak(topicPack.speaking, .88)}>▶ 播放完整答案</button></div><p><HighlightedAnswer text={topicPack.speaking} topicTerms={answerTopicTerms} phrases={answerPhrases} /></p><div className="answer-notes"><span><b>结构</b>背景 → 具体经历 → 感受 → 反思</span><span><b>建议</b>替换人物、时间和细节，变成自己的答案</span></div></article></section>
+                  <section className="material-section"><div className="material-title"><div><span>SPEAKING · PART 3</span><h2>深度讨论参考</h2></div><small>3题 · 原因、例子与影响</small></div><div className="discussion-answers">{part3Answers.map((item, index) => <article key={item.question}><span>DISCUSSION {String(index + 1).padStart(2,"0")}</span><h3>{item.question}</h3><p><HighlightedAnswer text={item.answer} topicTerms={answerTopicTerms} phrases={answerPhrases} /></p><button onClick={() => speak(item.answer, .88)}>▶ 听参考回答</button></article>)}</div></section>
+                  <section className="material-section"><div className="material-title"><div><span>WRITING · TASK 2</span><h2>完整四段式写作参考</h2></div><small>引言 · 两个主体段 · 结论</small></div><article className="essay-answer"><header><div><span>MODEL ESSAY</span><h3>{selectedTopic.title}: individual and institutional responsibility</h3></div><button onClick={() => speak(essayParagraphs.map((item) => item.text).join(" "), .88)}>▶ 播放全文</button></header><div>{essayParagraphs.map((paragraph) => <section key={paragraph.label}><span>{paragraph.label}</span><p><HighlightedAnswer text={paragraph.text} topicTerms={answerTopicTerms} phrases={answerPhrases} /></p></section>)}</div><footer><b>写作提纲</b>{topicPack.outline.map((point) => <span key={point}>{point}</span>)}</footer></article></section>
                   <section className="language-patterns"><div className="material-title"><div><span>ANSWER TOOLKIT</span><h2>解答结构模板</h2></div></div><div><article><span>给出观点</span><p>From my perspective, the main issue is not whether ..., but how ...</p></article><article><span>解释原因</span><p>This is largely because ..., which means that ...</p></article><article><span>承认另一面</span><p>Admittedly, ...; nevertheless, this does not mean that ...</p></article><article><span>提出方案</span><p>A more practical approach would be to ..., while also ...</p></article></div></section>
                 </>}
                 {topicTab === "practice" && <>

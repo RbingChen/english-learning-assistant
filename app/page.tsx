@@ -9,6 +9,7 @@ import { buildTopicLexicon, type LexiconKind } from "./academic";
 
 type View = "today" | "library" | "vocabulary" | "listening" | "output" | "mistakes";
 type LibraryTopic = (typeof allTopics)[number];
+type NativeVoice = { name: string; language: string; quality: "premium" | "enhanced" };
 type Mistake = { id: string; prompt: string; answer: string; yours: string; reviewed: boolean };
 type JournalEntry = { id: string; text: string; date: string };
 type StoredState = {
@@ -52,13 +53,24 @@ const tasks = [
   { id: "review", no: "05", label: "REVIEW · 3 MIN", title: "复习今天的错误", desc: "看懂错误，再用正确形式说一遍。", view: "mistakes" as View },
 ];
 
-let selectedVoiceName = "";
+let selectedVoiceId = "";
+let selectedNativeVoice = "";
+let activeNativeAudio: HTMLAudioElement | null = null;
 const eloquenceVoiceOrder = [
   ["flo", "en-gb"], ["reed", "en-gb"], ["sandy", "en-gb"], ["shelley", "en-gb"],
   ["flo", "en-us"], ["reed", "en-us"], ["sandy", "en-us"], ["shelley", "en-us"],
   ["eddy", "en-gb"], ["rocko", "en-gb"], ["eddy", "en-us"], ["rocko", "en-us"],
 ] as const;
 const compactVoiceOrder = ["martha", "arthur", "catherine", "gordon", "nicky", "aaron", "daniel", "samantha", "karen", "moira", "tessa", "rishi"];
+const premiumVoiceOrder = ["serena", "jamie", "zoe", "ava", "matilda", "karen", "lee", "isha"];
+const enhancedVoiceOrder = ["daniel", "kate", "stephanie", "jamie", "fiona", "samantha", "ava", "zoe", "joelle", "susan", "allison", "nathan", "tom", "bruce", "karen", "matilda", "lee", "moira", "isha", "rishi", "tessa"];
+
+function voiceQuality(voice: SpeechSynthesisVoice) {
+  const uri = voice.voiceURI.toLowerCase();
+  if (uri.includes(".premium.")) return "premium";
+  if (uri.includes(".enhanced.")) return "enhanced";
+  return "standard";
+}
 
 function isEloquenceVoice(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
@@ -67,10 +79,19 @@ function isEloquenceVoice(voice: SpeechSynthesisVoice) {
 
 function voiceRank(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
+  const quality = voiceQuality(voice);
+  if (quality === "premium") {
+    const rank = premiumVoiceOrder.findIndex((preferred) => name.includes(preferred));
+    return rank < 0 ? 20 : rank;
+  }
+  if (quality === "enhanced") {
+    const rank = enhancedVoiceOrder.findIndex((preferred) => name.includes(preferred));
+    return 30 + (rank < 0 ? 25 : rank);
+  }
   const compactRank = compactVoiceOrder.findIndex((preferred) => name.includes(preferred));
-  if (compactRank >= 0) return compactRank;
+  if (compactRank >= 0) return 70 + compactRank;
   const eloquenceRank = eloquenceVoiceOrder.findIndex(([preferred, lang]) => name.includes(preferred) && voice.lang.toLowerCase() === lang);
-  return eloquenceRank < 0 ? 99 : compactVoiceOrder.length + eloquenceRank;
+  return eloquenceRank < 0 ? 999 : 100 + eloquenceRank;
 }
 
 function accentLabel(lang: string) {
@@ -87,6 +108,8 @@ function accentLabel(lang: string) {
 function voiceLabel(voice: SpeechSynthesisVoice) {
   const name = voice.name.toLowerCase();
   const shortName = voice.name.split(" (")[0].split("（")[0];
+  if (voiceQuality(voice) === "premium") return `Premium · ${shortName}（${accentLabel(voice.lang)}）`;
+  if (voiceQuality(voice) === "enhanced") return `Enhanced · ${shortName}（${accentLabel(voice.lang)}）`;
   if (isEloquenceVoice(voice)) return `角色音色 · ${shortName}（${accentLabel(voice.lang)}）`;
   if (["martha", "arthur", "catherine", "gordon", "nicky", "aaron"].some((item) => name.includes(item))) return `Siri Compact · ${shortName}（${accentLabel(voice.lang)}）`;
   if (name.includes("daniel") || name.includes("samantha")) return `经典 Compact · ${shortName}（${accentLabel(voice.lang)}）`;
@@ -101,12 +124,20 @@ function pickBestVoice(voices: SpeechSynthesisVoice[]) {
 
 function speak(text: string, rate = 0.92) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  if (selectedNativeVoice) {
+    window.speechSynthesis.cancel();
+    activeNativeAudio?.pause();
+    const query = new URLSearchParams({ text, voice: selectedNativeVoice, rate: String(rate) });
+    activeNativeAudio = new Audio(`http://127.0.0.1:3199/speak?${query}`);
+    void activeNativeAudio.play();
+    return;
+  }
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "en-GB";
   utterance.rate = rate;
   const voices = window.speechSynthesis.getVoices();
-  utterance.voice = voices.find((voice) => voice.name === selectedVoiceName) ?? pickBestVoice(voices) ?? null;
+  utterance.voice = voices.find((voice) => voice.voiceURI === selectedVoiceId) ?? pickBestVoice(voices) ?? null;
   if (utterance.voice) utterance.lang = utterance.voice.lang;
   window.speechSynthesis.speak(utterance);
 }
@@ -141,7 +172,9 @@ export default function Home() {
   const [selectedTopic, setSelectedTopic] = useState<LibraryTopic | null>(null);
   const [topicTab, setTopicTab] = useState<"learn" | "answers" | "practice">("learn");
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [voiceName, setVoiceName] = useState("");
+  const [voiceId, setVoiceId] = useState("");
+  const [voiceReloadToken, setVoiceReloadToken] = useState(0);
+  const [nativeVoices, setNativeVoices] = useState<NativeVoice[]>([]);
   const [lexiconQuery, setLexiconQuery] = useState("");
   const [lexiconFilter, setLexiconFilter] = useState<"all" | LexiconKind>("all");
   const [lexiconLimit, setLexiconLimit] = useState(36);
@@ -161,27 +194,48 @@ export default function Home() {
     if (!("speechSynthesis" in window)) return;
     const loadVoices = () => {
       const allEnglish = window.speechSynthesis.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-      const recommended = allEnglish.filter((voice) => voiceRank(voice) < 99);
+      const recommended = allEnglish.filter((voice) => voiceRank(voice) < 999);
       const english = (recommended.length ? recommended : allEnglish).sort((a, b) => voiceRank(a) - voiceRank(b));
       setVoices(english);
-      setVoiceName((current) => {
-        if (current && english.some((voice) => voice.name === current)) return current;
-        const saved = localStorage.getItem("everyday-english-voice-v3");
-        const savedVoice = saved && recommended.some((voice) => voice.name === saved) ? english.find((voice) => voice.name === saved) : undefined;
+      setVoiceId((current) => {
+        if (current.startsWith("native:")) return current;
+        if (current && english.some((voice) => voice.voiceURI === current)) return current;
+        const saved = localStorage.getItem("everyday-english-voice-v5");
+        const savedVoice = saved && recommended.some((voice) => voice.voiceURI === saved) ? english.find((voice) => voice.voiceURI === saved) : undefined;
         const best = savedVoice ?? pickBestVoice(english);
-        selectedVoiceName = best?.name ?? "";
-        return best?.name ?? "";
+        selectedVoiceId = best?.voiceURI ?? "";
+        return best?.voiceURI ?? "";
       });
     };
     loadVoices();
     window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
     return () => window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
-  }, []);
+  }, [voiceReloadToken]);
 
   useEffect(() => {
-    selectedVoiceName = voiceName;
-    if (voiceName) localStorage.setItem("everyday-english-voice-v3", voiceName);
-  }, [voiceName]);
+    let cancelled = false;
+    fetch("http://127.0.0.1:3199/voices")
+      .then((response) => response.ok ? response.json() : Promise.reject())
+      .then((payload: { voices: NativeVoice[] }) => {
+        if (cancelled) return;
+        setNativeVoices(payload.voices);
+        if (!payload.voices.length) return;
+        setVoiceId((current) => {
+          const saved = localStorage.getItem("everyday-english-voice-v5");
+          const savedName = saved?.startsWith("native:") ? saved.slice(7) : "";
+          const chosen = payload.voices.find((voice) => voice.name === savedName) ?? payload.voices[0];
+          return current.startsWith("native:") && payload.voices.some((voice) => `native:${voice.name}` === current) ? current : `native:${chosen.name}`;
+        });
+      })
+      .catch(() => { if (!cancelled) setNativeVoices([]); });
+    return () => { cancelled = true; };
+  }, [voiceReloadToken]);
+
+  useEffect(() => {
+    selectedVoiceId = voiceId;
+    selectedNativeVoice = voiceId.startsWith("native:") ? voiceId.slice(7) : "";
+    if (voiceId) localStorage.setItem("everyday-english-voice-v5", voiceId);
+  }, [voiceId]);
 
   useEffect(() => {
     setLexiconQuery("");
@@ -343,7 +397,7 @@ export default function Home() {
           <button className={view === "output" ? "active" : ""} onClick={() => setView("output")}><i>✎</i>表达练习</button>
           <button className={view === "mistakes" ? "active" : ""} onClick={() => setView("mistakes")}><i>↻</i>错题本{activeMistakes.length > 0 && <b>{activeMistakes.length}</b>}</button>
         </nav>
-        <div className="voice-panel"><label htmlFor="voice-select">本机发音音源</label><select id="voice-select" value={voiceName} onChange={(event) => { selectedVoiceName = event.target.value; setVoiceName(event.target.value); window.setTimeout(() => speak("I enjoy learning English because it helps me understand different people and cultures."), 50); }}><optgroup label="Siri与经典 Compact">{voices.filter((voice) => !isEloquenceVoice(voice)).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup><optgroup label="Eloquence角色音色">{voices.filter(isEloquenceVoice).map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voiceLabel(voice)}</option>)}</optgroup></select><small>当前网页接口未检测到Enhanced或Premium英文音源</small></div>
+        <div className="voice-panel"><div className="voice-panel-title"><label htmlFor="voice-select">本机原生音源</label><button onClick={() => setVoiceReloadToken((current) => current + 1)}>↻ 重新扫描</button></div><select id="voice-select" value={voiceId} onChange={(event) => { selectedVoiceId = event.target.value; selectedNativeVoice = event.target.value.startsWith("native:") ? event.target.value.slice(7) : ""; setVoiceId(event.target.value); window.setTimeout(() => speak("I enjoy learning English because it helps me understand different people and cultures."), 50); }}><optgroup label="Premium 高级音源">{nativeVoices.filter((voice) => voice.quality === "premium").map((voice) => <option key={voice.name} value={`native:${voice.name}`}>Premium · {voice.name.replace(" (Premium)", "")}（{accentLabel(voice.language)}）</option>)}</optgroup><optgroup label="Enhanced 增强音源">{nativeVoices.filter((voice) => voice.quality === "enhanced").map((voice) => <option key={voice.name} value={`native:${voice.name}`}>Enhanced · {voice.name.replace(" (Enhanced)", "")}（{accentLabel(voice.language)}）</option>)}</optgroup><optgroup label="网页Compact备用音源">{voices.filter((voice) => voiceQuality(voice) === "standard" && !isEloquenceVoice(voice)).map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceLabel(voice)}</option>)}</optgroup></select><small>{nativeVoices.length ? `原生连接成功：${nativeVoices.filter((voice) => voice.quality === "premium").length} 个Premium、${nativeVoices.filter((voice) => voice.quality === "enhanced").length} 个Enhanced` : "原生音源服务未连接；请双击启动器重新打开"}</small></div>
         <div className="streak"><span>今日进度</span><b>{completedCount}<small> / 5 项</small></b><div className="mini-track"><i style={{ width: `${completion}%` }} /></div><p>保持节奏，比追求完美更重要。</p></div>
       </aside>
 

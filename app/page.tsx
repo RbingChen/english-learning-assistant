@@ -388,7 +388,7 @@ export default function Home() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <button className="brand" onClick={() => setView("today")} aria-label="Everyday English 首页"><span>E</span><div>Everyday English<small>每天进步一点点</small></div></button>
+        <button className="brand" onClick={() => setView("today")} aria-label="雅思英语学习首页"><span>雅</span><div>雅思英语学习<small>词汇 · 口语 · 写作</small></div></button>
         <nav aria-label="学习导航">
           <button className={view === "today" ? "active" : ""} onClick={() => setView("today")}><i>⌂</i>今日学习</button>
           <button className={view === "library" ? "active" : ""} onClick={() => { setView("library"); setSelectedTopic(null); }}><i>▦</i>雅思素材库</button>

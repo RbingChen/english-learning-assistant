@@ -15,7 +15,7 @@ test("renders the English learning app", async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /Everyday English/);
+  assert.match(html, /雅思英语学习/);
   assert.match(html, /30 分钟/);
   assert.match(html, /今日学习/);
   assert.doesNotMatch(html, /codex-preview|SkeletonPreview/);

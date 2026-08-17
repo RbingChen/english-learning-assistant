@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Everyday English｜雅思 Topic 学习",
-  description: "18个雅思主题馆、72个核心Topic，贯通口语与写作训练。",
+  title: "雅思英语学习｜本地版",
+  description: "本地雅思学习工具：72个Topic、词汇素材、口语与写作参考解答。",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
